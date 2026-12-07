@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>פרופיל דיג'יי · Export Music</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0B0B0B">
+</head>
+<body>
+<header class="top">
+<a class="logo" href="/">EXPORT <span>MUSIC</span></a>
+<a class="btn ghost sm" href="/">כל הדיג'יים</a>
+</header>
+<main class="wrap" id="root" style="max-width:760px;padding-top:28px"><div class="empty">טוען…</div></main>
+<footer class="ft"><span>Export Music · בן יהודה 34, ירושלים</span><a href="/privacy">מדיניות פרטיות</a></footer>
+
+<dialog id="book">
+<form class="form" id="bookForm">
+<h2 class="disp" style="font-size:44px" id="bookTitle">הזמנה</h2>
+<p class="muted" style="margin:0">ההזמנה מתבצעת ומתואמת דרך האקדמיה.</p>
+<label class="f">שם מלא<input name="name" required autocomplete="name"></label>
+<label class="f">טלפון<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+<div class="two">
+<label class="f">סוג אירוע<select name="eventType"><option>חתונה</option><option>בר / בת מצווה</option><option>מסיבת חברה</option><option>יום הולדת</option><option>חינה</option><option>מועדון / בר</option><option>אחר</option></select></label>
+<label class="f">תאריך<input type="date" name="date"></label>
+</div>
+<label class="f">פרטים נוספים<textarea name="notes"></textarea></label>
+<input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+<p class="muted" style="font-size:13px;margin:0">הפרטים משמשים רק לחזרה אליכם. <a href="/privacy">מדיניות פרטיות</a></p>
+<div class="row"><button class="btn" type="submit">שליחה</button><button class="btn ghost" type="button" onclick="book.close()">ביטול</button></div>
+</form>
+</dialog>
+
+<script src="/common.js"></script>
+<script>
+const slug = location.pathname.split('/').pop();
+api('GET', '/api/public/dj/' + slug).then(({ dj: d }) => {
+  document.title = d.name + ' · דיג\'יי בוגר Export Music';
+  $('#bookTitle').textContent = 'הזמנת ' + d.name;
+  $('#root').innerHTML = `
+<section style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;padding-bottom:22px;border-bottom:1px solid #262626">
+${avatar(d.photo, d.name, 128)}
+<h1 class="disp" style="font-size:64px;margin-top:6px">${esc(d.name)}</h1>
+${d.certNo ? `<span class="badge">${CHECK}תעודה מאומתת · ${esc(d.certNo)}</span>` : `<span class="badge">${CHECK}בוגר מאומת</span>`}
+<div class="muted">דיג'יי בוגר/ת Export Music${d.track ? ' · ' + esc(d.track) : ''}${d.gradYear ? ' · ' + esc(d.gradYear) : ''}${d.city ? ' · ' + esc(d.city) : ''}</div>
+${d.reviews.count ? `<div><span class="stars" style="font-size:20px">${stars(d.reviews.avg)}</span> <span class="muted">${d.reviews.avg} · ${d.reviews.count} ביקורות</span></div>` : ''}
+<div class="row" style="justify-content:center">${d.genres.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>
+${d.bio ? `<p style="max-width:560px;line-height:1.7;margin:6px 0 0;white-space:pre-line">${esc(d.bio)}</p>` : ''}
+${d.eventTypes.length ? `<div style="font-size:15px;color:#ccc">מתאים ל: ${esc(d.eventTypes.join(', '))}</div>` : ''}
+<div class="row" style="justify-content:center;margin-top:8px">
+<button class="btn" type="button" onclick="book.showModal()">הזמנה לאירוע</button>
+<a class="btn ghost" href="/review/${esc(d.slug)}">כתיבת ביקורת</a>
+</div>
+</section>
+<section style="padding:24px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center">
+<div class="card" style="padding:12px 6px"><div class="muted" style="font-size:12px">שיעורים</div><div style="font-family:'Bebas Neue';font-size:28px">10/10</div></div>
+<div class="card" style="padding:12px 6px"><div class="muted" style="font-size:12px">מבחן גמר</div><div style="font-weight:800;color:var(--red2);margin-top:6px">עבר/ה</div></div>
+<div class="card" style="padding:12px 6px"><div class="muted" style="font-size:12px">קונטרולר</div><div style="font-family:'Bebas Neue';font-size:22px;margin-top:4px">DDJ-FLX4</div></div>
+</section>
+${d.sets.length ? `<section style="display:grid;gap:12px;padding-bottom:24px"><h2 class="disp" style="font-size:44px">סטים להאזנה</h2>
+${d.sets.map(s => `<div><div style="font-weight:700;margin-bottom:6px">${esc(s.title)} <span class="muted" style="font-size:13px">· ${esc(s.provider)}</span></div>
+<iframe class="set" loading="lazy" title="${esc(s.title)}" src="${esc(s.embed)}" style="height:${s.provider === 'YouTube' ? '240' : s.provider === 'Mixcloud' ? '120' : '166'}px" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>`).join('')}</section>` : ''}
+${d.media.length ? `<section style="padding-bottom:24px"><h2 class="disp" style="font-size:44px;margin-bottom:12px">תמונות וסרטונים</h2><div class="media">
+${d.media.map(m => `<div class="m">${m.kind === 'video' ? `<video src="${esc(m.src)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="${esc(m.caption || 'תמונה מאירוע')}" loading="lazy">`}</div>`).join('')}</div></section>` : ''}
+<section style="padding-bottom:24px"><div class="between" style="margin-bottom:12px"><h2 class="disp" style="font-size:44px">ביקורות</h2><a class="btn ghost sm" href="/review/${esc(d.slug)}">כתיבת ביקורת</a></div>
+<div class="list">${d.reviewList.length ? d.reviewList.map(r => `<div class="card"><div class="between"><b>${esc(r.name)}</b><span class="stars">${stars(r.rating)}</span></div>
+${r.eventType ? `<div class="muted" style="font-size:13px;margin-top:2px">${esc(r.eventType)}</div>` : ''}<p style="margin:8px 0 0;line-height:1.6;white-space:pre-line">${esc(r.text)}</p></div>`).join('') : '<div class="empty">עוד אין ביקורות. היו הראשונים!</div>'}</div></section>`;
+}).catch(e => $('#root').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
+$('#bookForm').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/public/booking', Object.assign({ slug }, Object.fromEntries(new FormData(e.target)))); book.close(); toast('נשלח! נחזור אליכם בהקדם'); }
+  catch (er) { toast(er.message, 1); }
+};
+</script>
+</body>
+</html>

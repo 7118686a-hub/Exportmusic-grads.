@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>כתיבת ביקורת · Export Music</title>
+<link rel="stylesheet" href="/style.css">
+<meta name="theme-color" content="#0B0B0B">
+</head>
+<body>
+<header class="top"><a class="logo" href="/">EXPORT <span>MUSIC</span></a></header>
+<main class="wrap" style="max-width:560px;padding-top:28px" id="root"><div class="empty">טוען…</div></main>
+<script src="/common.js"></script>
+<script>
+const slug = location.pathname.split('/').pop();
+let rating = 0;
+api('GET', '/api/public/dj/' + slug).then(({ dj: d }) => {
+  $('#root').innerHTML = `
+<div style="display:flex;gap:14px;align-items:center;margin-bottom:18px">${avatar(d.photo, d.name, 72)}<div><div class="muted">ביקורת על</div><h1 class="disp" style="font-size:52px">${esc(d.name)}</h1></div></div>
+<form class="form" id="f">
+<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:700;margin-bottom:8px">איך היה?</legend>
+<div class="row" id="st">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" style="font-size:22px;min-width:52px" aria-label="${n} כוכבים" data-n="${n}">☆</button>`).join('')}</div></fieldset>
+<label class="f">השם שלך<input name="name" required maxlength="50" autocomplete="name"></label>
+<label class="f">איזה אירוע?<select name="eventType"><option value="">בחרו</option><option>חתונה</option><option>בר / בת מצווה</option><option>מסיבת חברה</option><option>יום הולדת</option><option>חינה</option><option>מועדון / בר</option><option>אחר</option></select></label>
+<label class="f">מה תרצו לספר?<textarea name="text" required maxlength="800"></textarea></label>
+<input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+<p class="muted" style="font-size:13px;margin:0">הביקורת תופיע בפרופיל אחרי אישור האקדמיה. רק השם הפרטי והטקסט מוצגים. <a href="/privacy">מדיניות פרטיות</a></p>
+<button class="btn" type="submit">שליחת הביקורת</button>
+</form>`;
+  $$('#st button').forEach(b => b.onclick = () => {
+    rating = +b.dataset.n;
+    $$('#st button').forEach(x => { const on = +x.dataset.n <= rating; x.textContent = on ? '★' : '☆'; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  });
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    if (!rating) return toast('בחרו דירוג', 1);
+    try {
+      await api('POST', '/api/public/review/' + slug, Object.assign({ rating }, Object.fromEntries(new FormData(e.target))));
+      $('#root').innerHTML = `<div class="card" style="text-align:center;padding:36px"><h1 class="disp" style="font-size:60px">תודה רבה!</h1><p class="muted">הביקורת נשלחה ותעלה לפרופיל אחרי אישור.</p><a class="btn" href="/dj/${esc(slug)}">לפרופיל של ${esc(d.name)}</a></div>`;
+    } catch (er) { toast(er.message, 1); }
+  };
+}).catch(e => $('#root').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
+</script>
+</body>
+</html>

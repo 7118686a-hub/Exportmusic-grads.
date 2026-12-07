@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הצטרפות לפורטל הבוגרים · Export Music</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0B0B0B">
+</head>
+<body>
+<header class="top"><a class="logo" href="/">EXPORT <span>MUSIC</span></a></header>
+<main class="wrap" style="max-width:480px;padding-top:40px" id="root"><div class="empty">טוען…</div></main>
+<script src="/common.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const code = q.get('code'), t = q.get('t');
+const bad = '<div class="card" style="text-align:center;padding:32px"><h1 class="disp" style="font-size:52px">הקישור לא בתוקף</h1><p class="muted">בקש מהאקדמיה קישור חדש.</p><a class="btn" href="/login">לכניסה</a></div>';
+api('GET', '/api/join/info?' + (code ? 'code=' + encodeURIComponent(code) : 't=' + encodeURIComponent(t || ''))).then(info => {
+  if (!info.valid) return $('#root').innerHTML = bad;
+  if (code) {
+    $('#root').innerHTML = `
+<h1 class="disp" style="font-size:64px">ברוך הבא לפורטל הבוגרים</h1>
+<p class="muted" style="line-height:1.6">פרופיל אישי באתר, תעודה מאומתת עם QR, ביקורות ואירועים מבעלי ברים ומועדונים. אחרי ההרשמה האקדמיה תאשר אותך.</p>
+<form class="form" id="f" style="margin-top:18px">
+<label class="f">שם מלא (כפי שיופיע בפרופיל)<input name="name" required maxlength="60" autocomplete="name"></label>
+<label class="f">טלפון<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+<div class="two">
+<label class="f">מסלול<select name="track"><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label>
+<label class="f">שנת סיום<input name="gradYear" inputmode="numeric" maxlength="4" placeholder="${new Date().getFullYear()}"></label>
+</div>
+<label class="f">סיסמה (6 תווים לפחות)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>
+<label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#ccc"><input type="checkbox" required style="width:22px;height:22px;flex:none"> אני מסכים/ה שהשם, התמונה והתכנים שאעלה יוצגו בפרופיל ציבורי באתר. <a href="/privacy">מדיניות פרטיות</a></label>
+<button class="btn" type="submit">הרשמה</button>
+</form>`;
+    $('#f').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('POST', '/api/join/grad', Object.assign({ code }, Object.fromEntries(new FormData(e.target)))); location.replace('/app'); }
+      catch (er) { toast(er.message, 1); }
+    };
+  } else {
+    $('#root').innerHTML = `
+<h1 class="disp" style="font-size:64px">שלום ${esc(info.name)}</h1>
+<p class="muted" style="line-height:1.6">${info.kind === 'supplier' ? 'האקדמיה חיברה אותך לפורטל. מכאן תוכל לפרסם אירועים לכל הבוגרים.' : 'בחר סיסמה כדי להיכנס לפורטל הבוגרים.'} הכניסה בהמשך: הטלפון ${esc(info.phone)} והסיסמה שתבחר.</p>
+<form class="form" id="f" style="margin-top:18px">
+<label class="f">סיסמה (6 תווים לפחות)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>
+${info.kind === 'grad' ? '<label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#ccc"><input type="checkbox" required style="width:22px;height:22px;flex:none"> אני מסכים/ה שהשם, התמונה והתכנים שאעלה יוצגו בפרופיל ציבורי באתר. <a href="/privacy">מדיניות פרטיות</a></label>' : ''}
+<button class="btn" type="submit">כניסה לפורטל</button>
+</form>`;
+    $('#f').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('POST', '/api/join/token', { t, password: e.target.password.value }); location.replace('/app'); }
+      catch (er) { toast(er.message, 1); }
+    };
+  }
+}).catch(() => $('#root').innerHTML = bad);
+</script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הזמינו דיג'יי בוגר Export Music</title>
+<meta name="description" content="דיג'יים בוגרי האקדמיה Export Music בירושלים – תעודה מאומתת, סטים להאזנה וביקורות.">
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0B0B0B">
+</head>
+<body>
+<header class="top">
+<a class="logo" href="/">EXPORT <span>MUSIC</span></a>
+<nav class="row"><a class="btn ghost sm" href="/login">כניסה</a><button class="btn sm" type="button" data-book="">הזמינו דיג'יי</button></nav>
+</header>
+
+<main>
+<section class="wrap" style="padding-top:56px;padding-bottom:28px">
+<span class="pill" style="border-color:var(--red);color:var(--red2);font-weight:700">רק בוגרים מאומתים של האקדמיה</span>
+<h1 class="disp" style="margin:18px 0 14px">הזמינו דיג'יי <span style="color:var(--red)">בוגר Export Music</span></h1>
+<p class="muted" style="font-size:19px;max-width:640px;line-height:1.6;margin:0">כל דיג'יי כאן סיים 10 שיעורים ועבר מבחן גמר באקדמיה. בוחרים סגנון, שומעים סט ומזמינים דרך האקדמיה.</p>
+</section>
+
+<section class="wrap" style="padding-bottom:40px">
+<div class="between" style="margin-bottom:18px">
+<h2 class="disp">הדיג'יים שלנו</h2>
+<div class="row" id="chips" role="group" aria-label="סינון לפי סוג אירוע"></div>
+</div>
+<div class="grid" id="list"><div class="empty">טוען…</div></div>
+</section>
+</main>
+
+<footer class="ft"><span>Export Music · בן יהודה 34, מגדל העיר, ירושלים</span><span><a href="/privacy">מדיניות פרטיות</a> · 055-5645448</span></footer>
+
+<dialog id="book">
+<form class="form" id="bookForm">
+<h2 class="disp" style="font-size:44px" id="bookTitle">הזמנת דיג'יי</h2>
+<p class="muted" style="margin:0">האקדמיה תחזור אליכם לתיאום זמינות ומחיר.</p>
+<input type="hidden" name="slug">
+<label class="f">שם מלא<input name="name" required autocomplete="name"></label>
+<label class="f">טלפון<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+<div class="two">
+<label class="f">סוג אירוע<select name="eventType"><option>חתונה</option><option>בר / בת מצווה</option><option>מסיבת חברה</option><option>יום הולדת</option><option>חינה</option><option>מועדון / בר</option><option>אחר</option></select></label>
+<label class="f">תאריך<input type="date" name="date"></label>
+</div>
+<label class="f">פרטים נוספים<textarea name="notes" placeholder="מיקום, כמות אורחים, סגנון מוזיקה…"></textarea></label>
+<input name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+<p class="muted" style="font-size:13px;margin:0">הפרטים משמשים רק לחזרה אליכם בנוגע להזמנה. <a href="/privacy">מדיניות פרטיות</a></p>
+<div class="row"><button class="btn" type="submit">שליחה</button><button class="btn ghost" type="button" onclick="book.close()">ביטול</button></div>
+</form>
+</dialog>
+
+<script src="/common.js"></script>
+<script>
+const TYPES = ['הכל', ...EVENT_TYPES];
+let all = [], cur = 'הכל';
+function drawChips() {
+  $('#chips').innerHTML = TYPES.map(t => `<button type="button" class="chip${t === cur ? ' on' : ''}" aria-pressed="${t === cur}">${esc(t)}</button>`).join('');
+  $$('#chips .chip').forEach((b, i) => b.onclick = () => { cur = TYPES[i]; drawChips(); draw(); });
+}
+function draw() {
+  const list = cur === 'הכל' ? all : all.filter(d => d.eventTypes.includes(cur));
+  $('#list').innerHTML = list.length ? list.map(d => `
+<article class="card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
+<div style="background:var(--c2);padding:18px;display:flex;gap:14px;align-items:center">
+${avatar(d.photo, d.name, 76)}
+<div style="min-width:0">
+<h3 style="margin:0 0 6px;font-size:21px">${esc(d.name)}</h3>
+<span class="badge">${CHECK}בוגר מאומת</span>
+</div></div>
+<div style="padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px;flex:1">
+<div class="muted" style="font-size:14px">${esc(d.track || 'בוגר האקדמיה')}${d.gradYear ? ' · ' + esc(d.gradYear) : ''}${d.city ? ' · ' + esc(d.city) : ''}</div>
+${d.reviews.count ? `<div><span class="stars">${stars(d.reviews.avg)}</span> <span class="muted" style="font-size:14px">${d.reviews.avg} (${d.reviews.count} ביקורות)</span></div>` : ''}
+<div class="row">${d.genres.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div>
+${d.eventTypes.length ? `<div style="font-size:14px;color:#ccc">מתאים ל: ${esc(d.eventTypes.join(', '))}</div>` : ''}
+<div class="row" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--ln)">
+<a class="btn ghost sm" href="/dj/${esc(d.slug)}">לפרופיל ולסטים</a>
+<button class="btn sm" type="button" data-book="${esc(d.slug)}" data-name="${esc(d.name)}">הזמנה</button>
+</div></div></article>`).join('') : '<div class="empty">עוד אין כאן דיג\'יים בקטגוריה הזו</div>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-book]'); if (!b) return;
+  $('#bookForm').reset(); $('#bookForm').slug.value = b.dataset.book;
+  $('#bookTitle').textContent = b.dataset.name ? 'הזמנת ' + b.dataset.name : 'הזמנת דיג\'יי';
+  book.showModal();
+});
+$('#bookForm').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/public/booking', Object.fromEntries(new FormData(e.target))); book.close(); toast('נשלח! נחזור אליכם בהקדם'); }
+  catch (er) { toast(er.message, 1); }
+};
+drawChips();
+api('GET', '/api/public/djs').then(j => { all = j.djs; draw(); }).catch(e => $('#list').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
+</script>
+</body>
+</html>
