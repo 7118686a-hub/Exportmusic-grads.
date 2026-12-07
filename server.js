@@ -416,7 +416,7 @@ route('POST', '/api/public/booking', null, async (req, res) => {
 route('GET', '/api/public/cert/:slug', null, async (req, res, p) => {
   const g = db.grads.find(x => x.slug === p.slug && x.status === 'active');
   if (!g) return fail(res, 404, 'לא נמצא');
-  ok(res, { cert: { name: g.name, track: g.track, gradYear: g.gradYear, certNo: g.certNo, slug: g.slug } });
+  ok(res, { cert: { name: g.name, track: g.track, gradYear: g.gradYear, certNo: g.certNo, slug: g.slug, signature: db.settings.signature ? '/uploads/' + db.settings.signature : null } });
 });
 
 // בוגר
@@ -504,6 +504,7 @@ route('POST', '/api/supplier/events/:id/cancel', 'supplier', async (req, res, p,
 route('GET', '/api/admin/overview', 'admin', async (req, res) => {
   ok(res, {
     joinLink: origin(req) + '/join?code=' + db.settings.joinCode,
+    signature: db.settings.signature ? '/uploads/' + db.settings.signature : null,
     grads: db.grads.map(g => Object.assign(gradSelf(g), { createdAt: g.createdAt })),
     suppliers: db.suppliers.map(s => ({ id: s.id, name: s.name, venue: s.venue, phone: s.phone, address: s.address, active: !!s.passHash, disabled: !!s.disabled })),
     events: db.events.slice().sort((a, b) => b.createdAt - a.createdAt).map(e => eventView(e, 'admin')),
@@ -511,6 +512,11 @@ route('GET', '/api/admin/overview', 'admin', async (req, res) => {
     bookings: db.bookings.slice().sort((a, b) => b.createdAt - a.createdAt).map(k => Object.assign({}, k, { gradName: k.gradId ? (db.grads.find(g => g.id === k.gradId) || {}).name : null }))
   });
 });
+route('POST', '/api/admin/signature', 'admin', async (req, res) => {
+  const u = await takeUpload(req, false);
+  delUpload(db.settings.signature); db.settings.signature = u.file; save(); ok(res);
+});
+route('DELETE', '/api/admin/signature', 'admin', async (req, res) => { delUpload(db.settings.signature); db.settings.signature = null; save(); ok(res); });
 route('POST', '/api/admin/joincode', 'admin', async (req, res) => { db.settings.joinCode = rid(10); save(); ok(res); });
 route('POST', '/api/admin/grads/:id/status', 'admin', async (req, res, p) => {
   const b = await json(req); const g = db.grads.find(x => x.id === p.id);
