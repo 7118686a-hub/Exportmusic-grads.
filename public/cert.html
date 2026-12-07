@@ -40,7 +40,7 @@ body{background:#2a2a2a}
 <div class="sig"><div class="line" id="sigBox"></div><span style="font-size:14px;color:#5C5C5C">מנהל האקדמיה</span></div>
 <div style="display:flex;flex-direction:column;gap:4px;font-size:14px;color:#5C5C5C">
 <span>מסלול: <b style="color:#0B0B0B" id="track"></b></span>
-<span>שנת סיום: <b style="color:#0B0B0B" id="year"></b></span>
+<span>תאריך סיום: <b style="color:#0B0B0B" id="year"></b></span>
 <span>מס' תעודה: <b style="color:#0B0B0B" id="no"></b></span>
 </div></div>
 </div>
@@ -65,7 +65,7 @@ function fit() {
 addEventListener('resize', fit); fit();
 api('GET', '/api/public/cert/' + slug).then(({ cert: c }) => {
   $('#name').textContent = c.name; $('#track').textContent = c.track || '—';
-  $('#year').textContent = c.gradYear || '—'; $('#no').textContent = c.certNo || '—';
+  $('#year').textContent = c.gradDate ? c.gradDate.split('-').reverse().join('/') : (c.gradYear || '—'); $('#no').textContent = c.certNo || '—';
   if (c.signature) { const i = new Image(); i.src = c.signature; i.alt = 'חתימת מנהל האקדמיה'; $('#sigBox').appendChild(i); }
   document.title = 'תעודת סיום – ' + c.name;
   if (window.QRCode) new QRCode($('#qr'), { text: location.origin + '/dj/' + c.slug, width: 180, height: 180, colorDark: '#0B0B0B', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M });

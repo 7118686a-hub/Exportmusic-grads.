@@ -27,8 +27,11 @@ api('GET', '/api/join/info?' + (code ? 'code=' + encodeURIComponent(code) : 't='
 <label class="f">שם מלא (כפי שיופיע בפרופיל)<input name="name" required maxlength="60" autocomplete="name"></label>
 <label class="f">טלפון<input name="phone" required inputmode="tel" autocomplete="tel"></label>
 <div class="two">
-<label class="f">מסלול<select name="track"><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label>
-<label class="f">שנת סיום<input name="gradYear" inputmode="numeric" maxlength="4" placeholder="${new Date().getFullYear()}"></label>
+<label class="f">מסלול<select name="track" required><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label>
+</div>
+<div class="two">
+<label class="f">תאריך סיום הקורס<input type="date" name="gradDate" required max="${new Date().toISOString().slice(0, 10)}"></label>
+<label class="f">תאריך לידה<input type="date" name="birthDate" required max="${new Date().toISOString().slice(0, 10)}"></label>
 </div>
 <label class="f">סיסמה (6 תווים לפחות)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>
 <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#ccc"><input type="checkbox" required style="width:22px;height:22px;flex:none"> אני מסכים/ה שהשם, התמונה והתכנים שאעלה יוצגו בפרופיל ציבורי באתר. <a href="/privacy">מדיניות פרטיות</a></label>
