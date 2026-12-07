@@ -33,7 +33,7 @@
 </section>
 </main>
 
-<footer class="ft"><span>Export Music · בן יהודה 34, מגדל העיר, ירושלים</span><span><a href="/privacy">מדיניות פרטיות</a> · 055-5645448</span></footer>
+<footer class="ft"><span>Export Music · בן יהודה 34, מגדל העיר, ירושלים</span><span><a href="/privacy">מדיניות פרטיות</a> · <a href="#" data-a11y-st>הצהרת נגישות</a> · 055-5645448</span></footer>
 
 <dialog id="book">
 <form class="form" id="bookForm">
@@ -97,5 +97,6 @@ $('#bookForm').onsubmit = async e => {
 drawChips();
 api('GET', '/api/public/djs').then(j => { all = j.djs; draw(); }).catch(e => $('#list').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
 </script>
+<script src="/a11y.js" defer></script>
 </body>
 </html>

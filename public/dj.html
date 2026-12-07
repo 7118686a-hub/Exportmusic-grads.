@@ -14,7 +14,7 @@
 <a class="btn ghost sm" href="/">כל הדיג'יים</a>
 </header>
 <main class="wrap" id="root" style="max-width:760px;padding-top:28px"><div class="empty">טוען…</div></main>
-<footer class="ft"><span>Export Music · בן יהודה 34, ירושלים</span><a href="/privacy">מדיניות פרטיות</a></footer>
+<footer class="ft"><span>Export Music · בן יהודה 34, ירושלים</span><span><a href="/privacy">מדיניות פרטיות</a> · <a href="#" data-a11y-st>הצהרת נגישות</a></span></footer>
 
 <dialog id="book">
 <form class="form" id="bookForm">
@@ -74,5 +74,6 @@ $('#bookForm').onsubmit = async e => {
   catch (er) { toast(er.message, 1); }
 };
 </script>
+<script src="/a11y.js" defer></script>
 </body>
 </html>

@@ -41,5 +41,6 @@ api('GET', '/api/public/dj/' + slug).then(({ dj: d }) => {
   };
 }).catch(e => $('#root').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
 </script>
+<script src="/a11y.js" defer></script>
 </body>
 </html>

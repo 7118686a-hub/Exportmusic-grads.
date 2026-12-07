@@ -71,5 +71,6 @@ api('GET', '/api/public/cert/' + slug).then(({ cert: c }) => {
   if (window.QRCode) new QRCode($('#qr'), { text: location.origin + '/dj/' + c.slug, width: 180, height: 180, colorDark: '#0B0B0B', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M });
 }).catch(e => { $('#name').textContent = e.message; });
 </script>
+<script src="/a11y.js" defer></script>
 </body>
 </html>
