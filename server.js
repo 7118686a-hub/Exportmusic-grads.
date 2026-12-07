@@ -153,6 +153,22 @@ async function json(req) {
 const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const arr = (v, max = 12) => (Array.isArray(v) ? v : []).map(x => str(x, 40)).filter(Boolean).slice(0, max);
 const phoneNorm = p => String(p || '').replace(/[^\d]/g, '');
+const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T12:00:00Z'));
+function ageOf(bd) {
+  if (!isDate(bd || '')) return null;
+  const b = new Date(bd + 'T12:00:00Z'), n = new Date();
+  let a = n.getUTCFullYear() - b.getUTCFullYear();
+  if (n.getUTCMonth() < b.getUTCMonth() || (n.getUTCMonth() === b.getUTCMonth() && n.getUTCDate() < b.getUTCDate())) a--;
+  return a;
+}
+// תאריך סיום ותאריך לידה – חובה בהרשמה
+function readDates(b, required) {
+  const gradDate = str(b.gradDate, 10), birthDate = str(b.birthDate, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (required || gradDate) { if (!isDate(gradDate) || gradDate > today || gradDate < '2000-01-01') throw Object.assign(new Error('צריך תאריך סיום קורס תקין'), { code: 400 }); }
+  if (required || birthDate) { const a = ageOf(birthDate); if (a == null || a < 12 || a > 90) throw Object.assign(new Error('צריך תאריך לידה תקין'), { code: 400 }); }
+  return { gradDate, birthDate, gradYear: gradDate ? gradDate.slice(0, 4) : '' };
+}
 
 // הגבלת קצב לטפסים ציבוריים
 const hits = new Map();
@@ -230,7 +246,7 @@ function publicGrad(g, full) {
 }
 function gradSelf(g) {
   return Object.assign(publicGrad(g, true), {
-    id: g.id, phone: g.phone, status: g.status,
+    id: g.id, phone: g.phone, status: g.status, gradDate: g.gradDate || '', birthDate: g.birthDate || '', age: ageOf(g.birthDate),
     sets: g.sets || [], media: (g.media || []).map(m => Object.assign({}, m, { src: '/uploads/' + m.file })),
     reviewList: db.reviews.filter(x => x.gradId === g.id).sort((a, b) => b.createdAt - a.createdAt)
   });
@@ -258,7 +274,7 @@ function eventView(e, forRole, gid) {
     o.assigned = assigned ? { id: assigned.id, name: assigned.name, phone: assigned.phone } : null;
     o.requests = e.requests.map(r => {
       const g = db.grads.find(x => x.id === r.gradId);
-      return g ? { gradId: g.id, name: g.name, phone: g.phone, slug: g.slug, note: r.note, at: r.at, reviews: reviewStats(g.id) } : null;
+      return g ? { gradId: g.id, name: g.name, phone: g.phone, slug: g.slug, age: ageOf(g.birthDate), note: r.note, at: r.at, reviews: reviewStats(g.id) } : null;
     }).filter(Boolean);
   }
   return o;
@@ -347,9 +363,10 @@ route('POST', '/api/join/grad', null, async (req, res) => {
   const name = str(b.name, 60), ph = phoneNorm(b.phone), pw = String(b.password || '');
   if (!name || ph.length < 9 || pw.length < 6) return fail(res, 400, 'מלא שם, טלפון וסיסמה של 6 תווים לפחות');
   if (db.grads.some(g => g.phone === ph) || db.suppliers.some(s => s.phone === ph)) return fail(res, 409, 'הטלפון כבר רשום. התחבר במקום להירשם');
+  const dates = readDates(b, true);
   const g = {
     id: rid(), slug: rid(6), name, phone: ph, passHash: hashPass(pw), status: 'pending',
-    track: str(b.track, 30), gradYear: str(b.gradYear, 4), certNo: '', city: '', bio: '',
+    track: str(b.track, 30), ...dates, certNo: '', city: '', bio: '',
     genres: [], eventTypes: [], sets: [], media: [], photo: null, createdAt: now()
   };
   db.grads.push(g); save();
@@ -421,7 +438,7 @@ route('POST', '/api/public/booking', null, async (req, res) => {
 route('GET', '/api/public/cert/:slug', null, async (req, res, p) => {
   const g = db.grads.find(x => x.slug === p.slug && x.status === 'active');
   if (!g) return fail(res, 404, 'לא נמצא');
-  ok(res, { cert: { name: g.name, track: g.track, gradYear: g.gradYear, certNo: g.certNo, slug: g.slug, signature: db.settings.signature ? '/uploads/' + db.settings.signature : null } });
+  ok(res, { cert: { name: g.name, track: g.track, gradYear: g.gradYear, gradDate: g.gradDate || '', certNo: g.certNo, slug: g.slug, signature: db.settings.signature ? '/uploads/' + db.settings.signature : null } });
 });
 
 // בוגר
@@ -539,7 +556,8 @@ route('PUT', '/api/admin/grads/:id', 'admin', async (req, res, p) => {
   const ph = phoneNorm(b.phone);
   if (ph && ph !== g.phone && (db.grads.some(x => x.phone === ph) || db.suppliers.some(x => x.phone === ph))) return fail(res, 409, 'הטלפון כבר רשום');
   g.name = str(b.name, 60) || g.name; if (ph) g.phone = ph;
-  g.track = str(b.track, 30); g.gradYear = str(b.gradYear, 4); g.certNo = str(b.certNo, 30);
+  const dates = readDates(b, false);
+  g.track = str(b.track, 30); if (dates.gradDate) Object.assign(g, { gradDate: dates.gradDate, gradYear: dates.gradYear }); if (dates.birthDate) g.birthDate = dates.birthDate; g.certNo = str(b.certNo, 30);
   if (b.bio != null) g.bio = str(b.bio, 700);
   save(); ok(res);
 });
@@ -547,7 +565,7 @@ route('POST', '/api/admin/grads', 'admin', async (req, res) => {
   const b = await json(req); const ph = phoneNorm(b.phone); const name = str(b.name, 60);
   if (!name || ph.length < 9) return fail(res, 400, 'שם וטלפון');
   if (db.grads.some(g => g.phone === ph) || db.suppliers.some(s => s.phone === ph)) return fail(res, 409, 'הטלפון כבר רשום');
-  const g = { id: rid(), slug: rid(6), name, phone: ph, passHash: null, status: 'active', track: str(b.track, 30), gradYear: str(b.gradYear, 4), certNo: '', city: '', bio: '', genres: [], eventTypes: [], sets: [], media: [], photo: null, createdAt: now() };
+  const g = { id: rid(), slug: rid(6), name, phone: ph, passHash: null, status: 'active', track: str(b.track, 30), ...readDates(b, true), certNo: '', city: '', bio: '', genres: [], eventTypes: [], sets: [], media: [], photo: null, createdAt: now() };
   g.certNo = 'EM-' + new Date().getFullYear() + '-' + String(db.grads.filter(x => x.certNo).length + 1).padStart(4, '0');
   db.grads.push(g); save();
   ok(res, { link: inviteLink(req, 'grad', g.id) });
