@@ -2,387 +2,484 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>פורטל הבוגרים · Export Music</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0B0B0B">
 </head>
 <body>
-<header class="top">
-<a class="logo" href="/app">EXPORT <span>MUSIC</span></a>
-<div class="row"><span class="muted" id="who" style="font-size:14px"></span><button class="btn ghost sm" type="button" id="out">יציאה</button></div>
+<header class="ahead">
+<div style="display:flex;flex-direction:column;min-width:0"><a class="logo" href="/app">EXPORT <span>MUSIC</span></a><span class="who" id="who"></span></div>
+<button class="icon-btn" type="button" id="out" aria-label="יציאה"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
 </header>
-<nav class="tabs" id="tabs" aria-label="תפריט"></nav>
-<div class="wrap" id="pushBar" style="padding-top:14px"></div>
-<main class="wrap" id="view" style="padding-top:18px;padding-bottom:60px"><div class="empty">טוען…</div></main>
-
-<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<main class="amain" id="view"><div class="empty">טוען…</div></main>
+<nav class="bnav" id="nav" aria-label="תפריט ראשי"></nav>
+<dialog class="sheet" id="dlg"><div id="dlgBody"></div></dialog>
 
 <script src="/common.js"></script>
 <script>
-let ROLE = null, ME = null, TAB = null, A = null; // A = נתוני מנהל
+let ROLE = null, ME = null, TAB = null, A = null, SUB = {};
+const IC = {
+  home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-5-5"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  store: '<path d="M4 10v10h16V10M2 10l2-6h16l2 6zM9 20v-6h6v6"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
+  play: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 8l6 4-6 4z"/>',
+  star: '<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'
+};
+const svg = (k, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+const CHEV = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
 const STATUS = { pending: ['ממתין לאישור', 'yellow'], active: ['פעיל', ''], blocked: ['חסום', 'gray'] };
 const waLink = (phone, text) => 'https://wa.me/' + (phone ? String(phone).replace(/^0/, '972') : '') + '?text=' + encodeURIComponent(text);
 const mapLink = a => 'https://waze.com/ul?q=' + encodeURIComponent(a);
+const V = $('#view');
 
 async function boot() {
   const j = await api('GET', '/api/me');
   if (!j.role) return location.replace('/login');
   if (j.role === 'admin') A = await api('GET', '/api/admin/overview');
   ROLE = j.role; ME = j.me;
-  $('#who').textContent = ROLE === 'admin' ? 'מנהל' : ROLE === 'supplier' ? ME.venue : ME.name;
-  TAB = (location.hash || '').slice(1) || tabs()[0][0];
-  if (!tabs().some(t => t[0] === TAB)) TAB = tabs()[0][0];
-  drawTabs(); render(); drawPush();
+  $('#who').textContent = ROLE === 'admin' ? 'ניהול' : ROLE === 'supplier' ? ME.venue : ME.name;
+  const h = (location.hash || '').slice(1);
+  TAB = navItems().some(t => t[0] === h) || VIEWS[h] ? h : navItems()[0][0];
+  draw();
 }
-function tabs() {
-  if (ROLE === 'grad') return [['profile', 'פרופיל'], ['events', 'אירועים'], ['sets', 'סטים'], ['media', 'תמונות וסרטונים'], ['reviews', 'ביקורות'], ['cert', 'תעודה']];
-  if (ROLE === 'supplier') return [['sevents', 'האירועים שלי'], ['snew', 'פרסום אירוע']];
+function navItems() {
+  if (ROLE === 'grad') return [['profile', 'פרופיל', 'user'], ['events', 'אירועים', 'cal'], ['media', 'סטים ומדיה', 'play'], ['reviews', 'ביקורות', 'star']];
+  if (ROLE === 'supplier') return [['sevents', 'האירועים שלי', 'list'], ['snew', 'אירוע חדש', 'plus']];
+  const c = counts();
+  return [['home', 'ראשי', 'home', c.total], ['grads', 'בוגרים', 'users', c.pend], ['events', 'אירועים', 'cal', c.ev], ['suppliers', 'ספקים', 'store'], ['more', 'עוד', 'more', c.rv + c.bk]];
+}
+function counts() {
   const pend = A.grads.filter(g => g.status === 'pending').length, rv = A.reviews.filter(r => r.status === 'pending').length;
   const bk = A.bookings.filter(b => !b.done).length, ev = A.events.filter(e => e.status === 'open' && e.requests.length).length;
-  return [['grads', 'בוגרים', pend], ['events', 'אירועים', ev], ['reviews', 'ביקורות', rv], ['suppliers', 'ספקים'], ['bookings', 'הזמנות', bk]];
+  return { pend, rv, bk, ev, total: pend + rv + bk + ev };
 }
-function drawTabs() {
-  $('#tabs').innerHTML = tabs().map(([k, l, n]) => `<button type="button" class="${k === TAB ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="dot">${n}</span>` : ''}</button>`).join('');
+const PARENT = { reviews: 'more', bookings: 'more', join: 'more', signature: 'more' };
+function drawNav() {
+  const items = navItems(), cur = ROLE === 'admin' ? (PARENT[TAB] || TAB) : TAB;
+  $('#nav').style.gridTemplateColumns = `repeat(${items.length},1fr)`;
+  $('#nav').innerHTML = items.map(([k, l, i, n]) => `<button type="button" data-tab="${k}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${svg(i)}${l}${n ? `<span class="dot">${n}</span>` : ''}</button>`).join('');
 }
-$('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; TAB = b.dataset.tab; history.replaceState(null, '', '#' + TAB); drawTabs(); render(); scrollTo(0, 0); };
-addEventListener('hashchange', () => { if (!ROLE) return; const t = location.hash.slice(1); if (tabs().some(x => x[0] === t)) { TAB = t; drawTabs(); render(); } });
-$('#out').onclick = async () => { await api('POST', '/api/logout', {}); location.replace('/login'); };
+$('#nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+function go(t) { TAB = t; history.replaceState(null, '', '#' + t); draw(); scrollTo(0, 0); }
+function draw() { drawNav(); Promise.resolve(VIEWS[TAB]()).catch(e => V.innerHTML = `<div class="empty">${esc(e.message)}</div>`); }
+$('#out').onclick = async () => { if (!confirm('לצאת מהפורטל?')) return; await api('POST', '/api/logout', {}); location.replace('/login'); };
 
-async function drawPush() {
-  if (await pushState()) return $('#pushBar').innerHTML = '';
-  const txt = ROLE === 'grad' ? 'הפעל התראות כדי לקבל אירועים חדשים ישר לטלפון' : ROLE === 'supplier' ? 'הפעל התראות כדי לדעת מתי נקבע דיג\'יי' : 'הפעל התראות לבקשות, ביקורות ונרשמים חדשים';
-  $('#pushBar').innerHTML = `<div class="card between" style="border-color:var(--red)"><span>${txt}</span><button class="btn sm" type="button" id="pushBtn">הפעלת התראות</button></div>`;
-  $('#pushBtn').onclick = async () => { try { await enablePush(); toast('ההתראות הופעלו'); drawPush(); } catch (e) { toast(e.message, 1); } };
-}
-async function loadAdmin() { A = await api('GET', '/api/admin/overview'); }
 async function act(fn, msg) {
-  try { const r = await fn(); if (msg) toast(msg); if (ROLE === 'admin') await loadAdmin(); else if (r && r.me) ME = r.me; drawTabs(); render(); return r; }
+  try { const r = await fn(); if (msg) toast(msg); if (ROLE === 'admin') A = await api('GET', '/api/admin/overview'); else if (r && r.me) ME = r.me; draw(); return r || {}; }
   catch (e) { toast(e.message, 1); }
 }
-function dialog(html, onReady) { $('#dlgBody').innerHTML = html; dlg.showModal(); if (onReady) onReady($('#dlgBody')); }
+function sheet(html, onReady) { $('#dlgBody').innerHTML = html; if (!dlg.open) dlg.showModal(); if (onReady) onReady($('#dlgBody')); }
 function closeDlg() { dlg.close(); }
-function render() { (VIEWS[TAB] || (() => ''))(); }
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+const back = (to, label) => `<button class="btn ghost sm" type="button" onclick="go('${to}')" style="margin-bottom:10px">→ ${label}</button>`;
 
-// ---------- כרטיס אירוע ----------
-function eventCard(e, extra) {
-  const st = { open: ['פתוח', 'red'], assigned: ['נסגר', ''], cancelled: ['בוטל', 'gray'] }[e.status];
-  return `<article class="card" style="display:grid;gap:10px">
-<div class="between"><h3 style="margin:0;font-size:22px">${esc(e.venue)}</h3><span class="badge ${st[1]}">${st[0]}</span></div>
-<div style="font-size:30px;font-family:'Bebas Neue';letter-spacing:1px">${esc(e.pay)} ₪</div>
-<div class="kv">
-<b>תאריך</b><span>${esc(fmtDate(e.date))} · ${esc(e.time)}</span>
+// התראות – פס קטן שמופיע רק אם לא הופעלו
+async function pushBar() {
+  if (await pushState()) return '';
+  try { if (localStorage.getItem('em_push_skip')) return ''; } catch {}
+  return `<div class="push" id="pushBar"><span>הפעל התראות לטלפון</span><button class="btn sm" type="button" id="pushOn">הפעלה</button><button class="icon-btn" type="button" id="pushX" aria-label="לא עכשיו" style="width:36px;height:36px">✕</button></div>`;
+}
+function bindPush() {
+  if ($('#pushOn')) $('#pushOn').onclick = async () => { try { await enablePush(); toast('ההתראות הופעלו'); $('#pushBar').remove(); } catch (e) { toast(e.message, 1); } };
+  if ($('#pushX')) $('#pushX').onclick = () => { try { localStorage.setItem('em_push_skip', '1'); } catch {} $('#pushBar').remove(); };
+}
+
+// ---------- אירועים ----------
+const EQUIP = e => e.equipment === 'dj' ? '<span class="badge yellow">הדיג\'יי מביא הגברה</span>' : '<span class="badge gray">יש הגברה במקום</span>';
+const EST = { open: ['פתוח', 'red'], assigned: ['נסגר', ''], cancelled: ['בוטל', 'gray'] };
+function evRow(e, side) {
+  return `<button class="item" type="button" data-ev="${e.id}">
+<div class="t ev"><div class="top"><b>${esc(e.venue)}</b><span class="pay">${esc(e.pay)} ₪</span></div>
+<span>${esc(fmtDate(e.date))} · ${esc(e.time)} · ${esc(e.durationHours)} שעות · ${esc(e.music)}</span>
+<div class="row" style="margin-top:4px"><span class="badge ${EST[e.status][1]}">${EST[e.status][0]}</span>${side || ''}</div></div>${CHEV}</button>`;
+}
+function evDetails(e) {
+  return `<div class="between" style="margin-bottom:6px"><h2 class="ttl" style="margin:0">${esc(e.venue)}</h2><span class="badge ${EST[e.status][1]}">${EST[e.status][0]}</span></div>
+<div class="pay" style="font-family:'Bebas Neue';font-size:40px">${esc(e.pay)} ₪</div>
+<div class="kv" style="margin:10px 0">
+<b>מתי</b><span>${esc(fmtDate(e.date))} · ${esc(e.time)}</span>
 <b>משך</b><span>${esc(e.durationHours)} שעות</span>
 <b>מוזיקה</b><span>${esc(e.music)}</span>
 <b>מיקום</b><span><a href="${mapLink(e.address)}" target="_blank" rel="noopener">${esc(e.address)}</a></span>
-<b>הגברה</b><span>${e.equipment === 'dj' ? '<span class="badge yellow">הדיג\'יי מביא ציוד הגברה</span>' : '<span class="badge">יש ציוד הגברה במקום</span>'}</span>
+<b>הגברה</b><span>${EQUIP(e)}</span>
 ${e.supplierName ? `<b>מפרסם</b><span>${esc(e.supplierName)}</span>` : ''}
-</div>
-${e.notes ? `<p style="margin:0;color:#ccc;white-space:pre-line">${esc(e.notes)}</p>` : ''}
-${extra || ''}</article>`;
+</div>${e.notes ? `<p style="margin:0 0 12px;color:#ccc;white-space:pre-line">${esc(e.notes)}</p>` : ''}`;
 }
 function eventForm(sup) {
-  return `<form class="form card" id="evForm">
-${ROLE === 'admin' ? `<label class="f">ספק<select name="supplierId"><option value="">האקדמיה (בלי ספק)</option>${A.suppliers.filter(s => !s.disabled).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.venue)}</option>`).join('')}</select></label>` : ''}
-<div class="two">
-<label class="f">שם המקום<input name="venue" required value="${esc(sup ? sup.venue : '')}"></label>
-<label class="f">כתובת<input name="address" required value="${esc(sup ? sup.address : '')}"></label>
-</div>
-<div class="two">
-<label class="f">תאריך<input type="date" name="date" required min="${new Date().toISOString().slice(0, 10)}"></label>
-<label class="f">שעת התחלה<input type="time" name="time" required></label>
-</div>
-<div class="two">
-<label class="f">כמה שעות<input type="number" name="durationHours" min="0.5" max="24" step="0.5" required inputmode="decimal"></label>
-<label class="f">תשלום לדיג'יי (₪)<input type="number" name="pay" min="1" required inputmode="numeric"></label>
-</div>
+  return `<form class="form" id="evForm">
+${ROLE === 'admin' ? `<label class="f">ספק<select name="supplierId"><option value="">האקדמיה (בלי ספק)</option>${A.suppliers.filter(s => !s.disabled).map(s => `<option value="${esc(s.id)}">${esc(s.venue)} · ${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+<div class="two"><label class="f">שם המקום<input name="venue" required value="${esc(sup ? sup.venue : '')}"></label>
+<label class="f">כתובת<input name="address" required value="${esc(sup ? sup.address : '')}"></label></div>
+<div class="two"><label class="f">תאריך<input type="date" name="date" required min="${new Date().toISOString().slice(0, 10)}"></label>
+<label class="f">שעת התחלה<input type="time" name="time" required></label></div>
+<div class="two"><label class="f">כמה שעות<input type="number" name="durationHours" min="0.5" max="24" step="0.5" required inputmode="decimal"></label>
+<label class="f">תשלום לדיג'יי (₪)<input type="number" name="pay" min="1" required inputmode="numeric"></label></div>
 <label class="f">סוג מוזיקה<input name="music" required placeholder="למשל: מזרחית ומיינסטרים"></label>
-<fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:700;font-size:14px;margin-bottom:6px">ציוד הגברה</legend>
-<label class="row" style="font-size:15px"><input type="radio" name="equipment" value="venue" checked style="width:22px;height:22px"> יש ציוד הגברה במקום</label>
-<label class="row" style="font-size:15px"><input type="radio" name="equipment" value="dj" style="width:22px;height:22px"> הדיג'יי צריך להביא ציוד הגברה</label>
-</fieldset>
+<div class="f">ציוד הגברה<div class="seg" id="eq" style="margin:0"><button type="button" class="on" data-v="venue">יש במקום</button><button type="button" data-v="dj">הדיג'יי מביא</button></div><input type="hidden" name="equipment" value="venue"></div>
 <label class="f">הערות<textarea name="notes" placeholder="קוד לבוש, חניה, איש קשר במקום…"></textarea></label>
 <button class="btn" type="submit">פרסום ושליחה לכל הבוגרים</button>
 </form>`;
 }
 function bindEventForm(url, after) {
+  $$('#eq button').forEach(b => b.onclick = () => { $$('#eq button').forEach(x => x.classList.toggle('on', x === b)); $('#evForm').equipment.value = b.dataset.v; });
   $('#evForm').onsubmit = async ev => {
     ev.preventDefault();
     const r = await act(() => api('POST', url, Object.fromEntries(new FormData(ev.target))), 'האירוע פורסם ונשלח לבוגרים');
     if (r) after();
   };
 }
+function seg(key, opts, def) {
+  const cur = SUB[key] || def;
+  return `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button type="button" class="${v === cur ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+}
+function bindSeg() { $$('[data-seg]').forEach(s => s.onclick = e => { const b = e.target.closest('button'); if (b) { SUB[s.dataset.seg] = b.dataset.v; draw(); } }); }
 
 const VIEWS = {
-  // ======== בוגר ========
-  profile() {
+  // ================= בוגר =================
+  async profile() {
     const g = ME;
-    $('#view').innerHTML = `
-${g.status === 'pending' ? '<div class="card" style="border-color:#ffd34d;margin-bottom:16px">החשבון מחכה לאישור האקדמיה. בינתיים אפשר למלא את הפרופיל. הוא יופיע באתר אחרי האישור.</div>' : ''}
-${g.status === 'active' ? `<div class="card between" style="margin-bottom:16px"><span>הפרופיל הציבורי שלך</span><div class="row"><a class="btn ghost sm" href="/dj/${esc(g.slug)}" target="_blank">צפייה</a><button class="btn sm" type="button" id="shareP">שיתוף</button></div></div>` : ''}
-<div style="display:flex;gap:18px;align-items:center;margin-bottom:18px">${avatar(g.photo, g.name, 110)}
-<div class="form"><h1 class="disp" style="font-size:52px">${esc(g.name)}</h1>
-<label class="btn ghost sm" style="width:max-content">${g.photo ? 'החלפת תמונה' : 'העלאת תמונת פרופיל'}<input type="file" accept="image/*" id="photo" class="hide"></label></div></div>
-<form class="form" id="pf">
-<div class="two"><label class="f">עיר<input name="city" value="${esc(g.city)}" maxlength="40"></label></div>
-<label class="f">קצת עליי<textarea name="bio" maxlength="700" placeholder="ספר בכמה משפטים על הסגנון שלך ועל האירועים שאתה אוהב לנגן בהם">${esc(g.bio)}</textarea></label>
-<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:700;font-size:14px;margin-bottom:8px">סגנונות מוזיקה</legend><div class="row" id="gen">${GENRES.map(x => `<button type="button" class="chip${g.genres.includes(x) ? ' on' : ''}" aria-pressed="${g.genres.includes(x)}">${esc(x)}</button>`).join('')}</div></fieldset>
-<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:700;font-size:14px;margin-bottom:8px">סוגי אירועים</legend><div class="row" id="evt">${EVENT_TYPES.map(x => `<button type="button" class="chip${g.eventTypes.includes(x) ? ' on' : ''}" aria-pressed="${g.eventTypes.includes(x)}">${esc(x)}</button>`).join('')}</div></fieldset>
+    V.innerHTML = `${await pushBar()}
+${g.status === 'pending' ? '<div class="card" style="border-color:#ffd34d;margin-bottom:14px;font-size:15px">החשבון מחכה לאישור האקדמיה. בינתיים מלא את הפרופיל, הוא יעלה לאתר אחרי האישור.</div>' : ''}
+<div class="card" style="display:flex;gap:14px;align-items:center">
+${avatar(g.photo, g.name, 84)}
+<div style="flex:1;min-width:0"><div class="ttl" style="margin:0;font-size:38px">${esc(g.name)}</div>
+<div class="mini">${esc(g.track || '')} ${g.certNo ? '· ' + esc(g.certNo) : ''}</div>
+<label class="btn ghost sm" style="margin-top:8px">${g.photo ? 'החלפת תמונה' : 'העלאת תמונה'}<input type="file" accept="image/*" id="photo" class="hide"></label></div></div>
+${g.status === 'active' ? `<div class="acts" style="margin-top:10px"><a class="btn ghost sm" href="/dj/${esc(g.slug)}" target="_blank">הפרופיל באתר</a><button class="btn ghost sm" type="button" id="shareP">שיתוף הפרופיל</button><a class="btn ghost sm" href="/cert/${esc(g.slug)}" style="grid-column:1/-1">התעודה שלי עם QR</a></div>` : ''}
+<form class="form" id="pf" style="margin-top:18px">
+<label class="f">עיר<input name="city" value="${esc(g.city)}" maxlength="40"></label>
+<label class="f">קצת עליי<textarea name="bio" maxlength="700" placeholder="הסגנון שלך והאירועים שאתה אוהב לנגן בהם">${esc(g.bio)}</textarea></label>
+<div class="f">סגנונות מוזיקה<div class="row" id="gen">${GENRES.map(x => `<button type="button" class="chip${g.genres.includes(x) ? ' on' : ''}" aria-pressed="${g.genres.includes(x)}">${esc(x)}</button>`).join('')}</div></div>
+<div class="f">סוגי אירועים<div class="row" id="evt">${EVENT_TYPES.map(x => `<button type="button" class="chip${g.eventTypes.includes(x) ? ' on' : ''}" aria-pressed="${g.eventTypes.includes(x)}">${esc(x)}</button>`).join('')}</div></div>
 <button class="btn" type="submit">שמירה</button>
 </form>`;
+    bindPush();
     $$('#gen .chip,#evt .chip').forEach(b => b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); });
     if ($('#shareP')) $('#shareP').onclick = () => shareLink(location.origin + '/dj/' + g.slug, 'הפרופיל שלי כדיג\'יי בוגר Export Music');
-    $('#photo').onchange = async e => {
-      const f = e.target.files[0]; if (!f) return; toast('מעלה…');
-      await act(async () => api('POST', '/api/grad/photo', undefined, await shrinkImage(f, 800)), 'התמונה עודכנה');
-    };
+    $('#photo').onchange = async e => { const f = e.target.files[0]; if (!f) return; toast('מעלה…'); await act(async () => api('POST', '/api/grad/photo', undefined, await shrinkImage(f, 800)), 'התמונה עודכנה'); };
     $('#pf').onsubmit = e => {
-      e.preventDefault();
-      const pick = s => $$(s + ' .chip.on').map(b => b.textContent);
+      e.preventDefault(); const pick = s => $$(s + ' .chip.on').map(b => b.textContent);
       act(() => api('PUT', '/api/grad/profile', Object.assign(Object.fromEntries(new FormData(e.target)), { genres: pick('#gen'), eventTypes: pick('#evt') })), 'נשמר');
     };
   },
   async events() {
     if (ROLE === 'admin') return VIEWS.aevents();
-    $('#view').innerHTML = '<div class="empty">טוען…</div>';
+    V.innerHTML = '<div class="empty">טוען…</div>';
     const { events } = await api('GET', '/api/grad/events');
     const mine = events.filter(e => e.myRequest === 'approved');
     const open = events.filter(e => e.status === 'open');
-    const past = events.filter(e => e.myRequest && e.myRequest !== 'approved' && e.status !== 'open');
-    const card = e => eventCard(e, e.myRequest === 'approved'
-      ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33">האירוע שלך! ${e.supplierPhone ? `<a class="btn sm white" href="tel:${esc(e.supplierPhone)}">התקשרות לספק</a>` : ''}</div>`
-      : e.status !== 'open' ? `<div class="muted">${e.myRequest === 'rejected' ? 'האירוע נסגר לבוגר אחר' : 'האירוע בוטל'}</div>`
-      : e.myRequest === 'pending' ? `<div class="between"><span class="badge yellow">הבקשה נשלחה, מחכה לאישור</span><button class="btn ghost sm" type="button" data-cancel="${e.id}">ביטול בקשה</button></div>`
-      : `<button class="btn" type="button" data-req="${e.id}" ${ME.status !== 'active' ? 'disabled' : ''}>אני רוצה את האירוע</button>`);
-    $('#view').innerHTML = `
-${ME.status !== 'active' ? '<div class="card" style="border-color:#ffd34d;margin-bottom:16px">אפשר לבקש אירועים אחרי שהאקדמיה תאשר את החשבון.</div>' : ''}
-${mine.length ? `<h2 class="disp" style="margin-bottom:12px">האירועים שלי</h2><div class="grid" style="margin-bottom:28px">${mine.map(card).join('')}</div>` : ''}
-<h2 class="disp" style="margin-bottom:12px">אירועים פתוחים</h2>
-<div class="grid">${open.length ? open.map(card).join('') : '<div class="empty">אין כרגע אירועים פתוחים. תקבל התראה כשיעלה אירוע חדש.</div>'}</div>
-${past.length ? `<h2 class="disp" style="margin:28px 0 12px">היסטוריה</h2><div class="grid">${past.map(card).join('')}</div>` : ''}`;
-    $$('[data-req]').forEach(b => b.onclick = () => act(() => api('POST', `/api/grad/events/${b.dataset.req}/request`, {}), 'הבקשה נשלחה לאקדמיה'));
-    $$('[data-cancel]').forEach(b => b.onclick = () => act(() => api('DELETE', `/api/grad/events/${b.dataset.cancel}/request`), 'הבקשה בוטלה'));
-  },
-  sets() {
-    $('#view').innerHTML = `
-<h2 class="disp">סטים</h2>
-<p class="muted" style="line-height:1.6">מעלים את הסט ל-Mixcloud (מומלץ, מכסה זכויות יוצרים על סטים), SoundCloud או YouTube ומדביקים כאן את הקישור. הסט יתנגן בתוך הפרופיל שלך.</p>
-<form class="form card" id="sf" style="margin-bottom:18px">
-<label class="f">שם הסט<input name="title" maxlength="80" placeholder="למשל: סט חתונה – רחבה מזרחית"></label>
-<label class="f">קישור<input name="url" required type="url" inputmode="url" placeholder="https://www.mixcloud.com/…"></label>
-<button class="btn" type="submit">הוספה</button></form>
-<div class="list">${ME.sets.length ? ME.sets.map(s => `<div class="card"><div class="between" style="margin-bottom:10px"><b>${esc(s.title)} <span class="muted" style="font-weight:400">· ${esc(s.provider)}</span></b><button class="btn danger sm" type="button" data-del="${s.id}">מחיקה</button></div>
-<iframe class="set" loading="lazy" title="${esc(s.title)}" src="${esc(s.embed)}" style="height:${s.provider === 'YouTube' ? 220 : s.provider === 'Mixcloud' ? 120 : 166}px" allow="encrypted-media" allowfullscreen></iframe></div>`).join('') : '<div class="empty">עוד לא הוספת סטים</div>'}</div>`;
-    $('#sf').onsubmit = e => { e.preventDefault(); act(() => api('POST', '/api/grad/sets', Object.fromEntries(new FormData(e.target))), 'הסט נוסף'); };
-    $$('[data-del]').forEach(b => b.onclick = () => confirm('למחוק את הסט?') && act(() => api('DELETE', '/api/grad/sets/' + b.dataset.del), 'נמחק'));
+    const side = e => e.myRequest === 'pending' ? '<span class="badge yellow">ביקשת</span>' : e.myRequest === 'approved' ? '<span class="badge">שלך!</span>' : EQUIP(e);
+    V.innerHTML = `${await pushBar()}<h1 class="ttl">אירועים</h1>
+${ME.status !== 'active' ? '<div class="card" style="border-color:#ffd34d;margin-bottom:14px;font-size:15px">אפשר לבקש אירועים אחרי שהאקדמיה תאשר את החשבון.</div>' : ''}
+${mine.length ? `<div class="sub">האירועים שלי</div><div class="items">${mine.map(e => evRow(e, side(e))).join('')}</div>` : ''}
+<div class="sub">פתוחים</div>
+${open.length ? `<div class="items">${open.map(e => evRow(e, side(e))).join('')}</div>` : '<div class="empty">אין כרגע אירועים פתוחים. תקבל התראה כשיעלה חדש.</div>'}`;
+    bindPush();
+    $$('[data-ev]').forEach(b => b.onclick = () => {
+      const e = events.find(x => x.id === b.dataset.ev);
+      const foot = e.myRequest === 'approved'
+        ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;display:grid;gap:8px"><b>האירוע שלך!</b>${e.supplierPhone ? `<a class="btn white" href="tel:${esc(e.supplierPhone)}">התקשרות לספק</a>` : ''}</div>`
+        : e.status !== 'open' ? `<div class="mini">${e.myRequest === 'rejected' ? 'האירוע נסגר לבוגר אחר' : 'האירוע בוטל'}</div>`
+        : e.myRequest === 'pending' ? `<div class="acts"><span class="badge yellow" style="justify-content:center">הבקשה נשלחה</span><button class="btn ghost" type="button" id="wd">ביטול בקשה</button></div>`
+        : `<button class="btn" style="width:100%" type="button" id="rq" ${ME.status !== 'active' ? 'disabled' : ''}>אני רוצה את האירוע</button>`;
+      sheet(evDetails(e) + foot + '<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>', el => {
+        if ($('#rq', el)) $('#rq', el).onclick = async () => { closeDlg(); await act(() => api('POST', `/api/grad/events/${e.id}/request`, {}), 'הבקשה נשלחה לאקדמיה'); };
+        if ($('#wd', el)) $('#wd', el).onclick = async () => { closeDlg(); await act(() => api('DELETE', `/api/grad/events/${e.id}/request`), 'הבקשה בוטלה'); };
+      });
+    });
   },
   media() {
-    $('#view').innerHTML = `
-<h2 class="disp">תמונות וסרטונים</h2>
-<p class="muted">תמונות מאירועים וסרטונים קצרים (עד דקה בערך). התמונות מוקטנות אוטומטית.</p>
-<div class="row" style="margin:12px 0 18px">
-<label class="btn">העלאת תמונות<input type="file" accept="image/*" multiple id="imgs" class="hide"></label>
-<label class="btn ghost">העלאת סרטון<input type="file" accept="video/mp4,video/quicktime,video/*" id="vid" class="hide"></label>
-</div>
-<div class="media">${ME.media.length ? ME.media.map(m => `<div class="m">${m.kind === 'video' ? `<video src="${esc(m.src)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="" loading="lazy">`}
-<button class="btn danger sm x" type="button" data-del="${m.id}" aria-label="מחיקה">✕</button>${m.hidden ? '<span class="badge gray" style="position:absolute;bottom:6px;right:6px">הוסתר ע"י האקדמיה</span>' : ''}</div>`).join('') : '<div class="empty" style="grid-column:1/-1">עוד לא העלית תמונות או סרטונים</div>'}</div>`;
-    $('#imgs').onchange = async e => {
+    const tab = SUB.media || 'sets';
+    let body;
+    if (tab === 'sets') body = `
+<p class="mini" style="line-height:1.6;margin:0 0 12px">מעלים את הסט ל-Mixcloud (מומלץ), SoundCloud או YouTube ומדביקים את הקישור. הוא יתנגן בתוך הפרופיל.</p>
+<form class="form card" id="sf"><label class="f">שם הסט<input name="title" maxlength="80" placeholder="למשל: סט חתונה"></label>
+<label class="f">קישור<input name="url" required type="url" inputmode="url" placeholder="https://www.mixcloud.com/…"></label>
+<button class="btn" type="submit">הוספה</button></form>
+<div class="list" style="margin-top:14px">${ME.sets.map(s => `<div class="card" style="padding:12px"><div class="between" style="margin-bottom:8px"><b>${esc(s.title)} <span class="mini">· ${esc(s.provider)}</span></b><button class="btn danger sm" type="button" data-ds="${s.id}">מחיקה</button></div>
+<iframe class="set" loading="lazy" title="${esc(s.title)}" src="${esc(s.embed)}" style="height:${s.provider === 'YouTube' ? 200 : s.provider === 'Mixcloud' ? 120 : 166}px" allow="encrypted-media" allowfullscreen></iframe></div>`).join('')}</div>`;
+    else body = `
+<div class="acts" style="margin-bottom:14px"><label class="btn">העלאת תמונות<input type="file" accept="image/*" multiple id="imgs" class="hide"></label><label class="btn ghost">העלאת סרטון<input type="file" accept="video/*" id="vid" class="hide"></label></div>
+<p class="mini" style="margin:0 0 12px">סרטונים קצרים, עד דקה בערך. תמונות מוקטנות אוטומטית.</p>
+${ME.media.length ? `<div class="media">${ME.media.map(m => `<div class="m">${m.kind === 'video' ? `<video src="${esc(m.src)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="" loading="lazy">`}
+<button class="btn danger sm x" type="button" data-dm="${m.id}" aria-label="מחיקה">✕</button>${m.hidden ? '<span class="badge gray" style="position:absolute;bottom:6px;right:6px">הוסתר</span>' : ''}</div>`).join('')}</div>` : '<div class="empty">עוד אין תמונות או סרטונים</div>'}`;
+    V.innerHTML = `<h1 class="ttl">סטים ומדיה</h1>${seg('media', [['sets', `סטים (${ME.sets.length})`], ['pics', `תמונות וסרטונים (${ME.media.length})`]], 'sets')}${body}`;
+    bindSeg();
+    if ($('#sf')) $('#sf').onsubmit = e => { e.preventDefault(); act(() => api('POST', '/api/grad/sets', Object.fromEntries(new FormData(e.target))), 'הסט נוסף'); };
+    $$('[data-ds]').forEach(b => b.onclick = () => confirm('למחוק את הסט?') && act(() => api('DELETE', '/api/grad/sets/' + b.dataset.ds), 'נמחק'));
+    $$('[data-dm]').forEach(b => b.onclick = () => confirm('למחוק?') && act(() => api('DELETE', '/api/grad/media/' + b.dataset.dm), 'נמחק'));
+    if ($('#imgs')) $('#imgs').onchange = async e => {
       const files = [...e.target.files];
-      for (let i = 0; i < files.length; i++) {
-        toast(`מעלה ${i + 1} מתוך ${files.length}…`);
-        const r = await act(async () => api('POST', '/api/grad/media?kind=image', undefined, await shrinkImage(files[i])));
-        if (!r) break;
-      }
+      for (let i = 0; i < files.length; i++) { toast(`מעלה ${i + 1} מתוך ${files.length}…`); const r = await act(async () => api('POST', '/api/grad/media?kind=image', undefined, await shrinkImage(files[i]))); if (!r) break; }
     };
-    $('#vid').onchange = async e => {
+    if ($('#vid')) $('#vid').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
-      if (f.size > 60 * 1024 * 1024) return toast('הסרטון גדול מדי (עד 60MB). קצר אותו או שלח קישור YouTube בלשונית סטים', 1);
-      toast('מעלה סרטון… זה יכול לקחת דקה');
-      await act(() => api('POST', '/api/grad/media?kind=video', undefined, f), 'הסרטון עלה');
+      if (f.size > 60 * 1024 * 1024) return toast('הסרטון גדול מדי (עד 60MB). קצר אותו או העלה ל-YouTube', 1);
+      toast('מעלה סרטון… זה יכול לקחת דקה'); await act(() => api('POST', '/api/grad/media?kind=video', undefined, f), 'הסרטון עלה');
     };
-    $$('[data-del]').forEach(b => b.onclick = () => confirm('למחוק?') && act(() => api('DELETE', '/api/grad/media/' + b.dataset.del), 'נמחק'));
   },
   reviews() {
     if (ROLE === 'admin') return VIEWS.areviews();
     const link = location.origin + '/review/' + ME.slug;
-    $('#view').innerHTML = `
-<h2 class="disp">ביקורות</h2>
-<div class="card" style="margin:12px 0 18px;display:grid;gap:10px">
-<b>שלח את הקישור הזה למי שניגנת אצלו:</b>
-<div style="direction:ltr;text-align:left;background:#0f0f0f;padding:10px;border-radius:10px;font-size:14px;word-break:break-all">${esc(link)}</div>
-<div class="row"><button class="btn sm" type="button" id="sh">שיתוף</button><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink('', 'היי! תודה שבחרתם בי לאירוע 🎧 אשמח מאוד אם תכתבו לי ביקורת קצרה כאן: ' + link)}">שליחה בוואטסאפ</a><button class="btn ghost sm" type="button" id="cp">העתקה</button></div>
-<span class="muted" style="font-size:13px">ביקורות מופיעות בפרופיל אחרי אישור האקדמיה.</span></div>
-<div class="list">${ME.reviewList.length ? ME.reviewList.map(r => `<div class="card"><div class="between"><b>${esc(r.name)}</b><span class="stars">${stars(r.rating)}</span></div>
-<div class="row" style="margin-top:4px">${r.status === 'pending' ? '<span class="badge yellow">ממתינה לאישור</span>' : '<span class="badge">מופיעה בפרופיל</span>'}${r.eventType ? `<span class="muted" style="font-size:13px">${esc(r.eventType)}</span>` : ''}</div>
+    V.innerHTML = `<h1 class="ttl">ביקורות</h1>
+<div class="card" style="display:grid;gap:10px"><b>שלח את הקישור למי שניגנת אצלו</b>
+<div class="acts"><a class="btn" target="_blank" rel="noopener" href="${waLink('', 'היי! תודה שבחרתם בי לאירוע 🎧 אשמח לביקורת קצרה כאן: ' + link)}">וואטסאפ</a><button class="btn ghost" type="button" id="sh">שיתוף / העתקה</button></div>
+<span class="mini">ביקורות מופיעות בפרופיל אחרי אישור האקדמיה.</span></div>
+<div class="list" style="margin-top:14px">${ME.reviewList.length ? ME.reviewList.map(r => `<div class="card" style="padding:14px"><div class="between"><b>${esc(r.name)}</b><span class="stars">${stars(r.rating)}</span></div>
+<div class="row" style="margin-top:4px">${r.status === 'pending' ? '<span class="badge yellow">ממתינה לאישור</span>' : '<span class="badge">בפרופיל</span>'}<span class="mini">${esc(r.eventType || '')}</span></div>
 <p style="margin:8px 0 0;white-space:pre-line">${esc(r.text)}</p></div>`).join('') : '<div class="empty">עוד אין ביקורות</div>'}</div>`;
     $('#sh').onclick = () => shareLink(link, 'אשמח לביקורת קצרה על האירוע 🎧');
-    $('#cp').onclick = () => copyText(link);
-  },
-  cert() {
-    $('#view').innerHTML = ME.status === 'active'
-      ? `<div class="card" style="text-align:center;padding:32px;display:grid;gap:12px;justify-items:center"><h2 class="disp">התעודה שלך</h2><p class="muted" style="margin:0">תעודת סיום עם QR שמוביל לפרופיל המאומת שלך. מס' ${esc(ME.certNo || '')}</p><a class="btn" href="/cert/${esc(ME.slug)}">פתיחת התעודה</a></div>`
-      : '<div class="empty">התעודה תהיה זמינה אחרי אישור האקדמיה</div>';
   },
 
-  // ======== ספק ========
+  // ================= ספק =================
   async sevents() {
-    $('#view').innerHTML = '<div class="empty">טוען…</div>';
+    V.innerHTML = '<div class="empty">טוען…</div>';
     const { events } = await api('GET', '/api/supplier/events');
-    $('#view').innerHTML = `<div class="between" style="margin-bottom:14px"><h2 class="disp">האירועים שלי</h2><button class="btn" type="button" data-tab-go="snew">פרסום אירוע חדש</button></div>
-<div class="grid">${events.length ? events.map(e => eventCard(e, e.assigned
-      ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;display:grid;gap:8px"><b>הדיג'יי: ${esc(e.assigned.name)}</b><div class="row"><a class="btn sm white" href="tel:${esc(e.assigned.phone)}">התקשרות</a><a class="btn ghost sm" href="/dj/${esc(e.assigned.slug)}" target="_blank">פרופיל</a></div></div>`
-      : e.status === 'open' ? `<div class="between"><span class="muted">${e.requestCount} בוגרים ביקשו · האקדמיה בוחרת</span><button class="btn danger sm" type="button" data-cx="${e.id}">ביטול אירוע</button></div>` : '')).join('') : '<div class="empty">עוד לא פרסמת אירועים</div>'}</div>`;
-    $$('[data-tab-go]').forEach(b => b.onclick = () => { TAB = b.dataset.tabGo; drawTabs(); render(); });
-    $$('[data-cx]').forEach(b => b.onclick = () => confirm('לבטל את האירוע?') && act(() => api('POST', `/api/supplier/events/${b.dataset.cx}/cancel`, {}), 'האירוע בוטל'));
+    V.innerHTML = `${await pushBar()}<div class="between"><h1 class="ttl">האירועים שלי</h1><button class="btn sm" type="button" onclick="go('snew')">+ אירוע</button></div>
+${events.length ? `<div class="items">${events.map(e => evRow(e, e.assigned ? `<span class="mini">דיג'יי: ${esc(e.assigned.name)}</span>` : e.status === 'open' ? `<span class="mini">${e.requestCount} ביקשו</span>` : '')).join('')}</div>` : '<div class="empty">עוד לא פרסמת אירועים</div>'}`;
+    bindPush();
+    $$('[data-ev]').forEach(b => b.onclick = () => {
+      const e = events.find(x => x.id === b.dataset.ev);
+      const foot = e.assigned ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;display:grid;gap:8px"><b>הדיג'יי: ${esc(e.assigned.name)}</b><div class="acts"><a class="btn white" href="tel:${esc(e.assigned.phone)}">התקשרות</a><a class="btn ghost" href="/dj/${esc(e.assigned.slug)}" target="_blank">פרופיל</a></div></div>`
+        : e.status === 'open' ? `<p class="mini">${e.requestCount} בוגרים ביקשו. האקדמיה בוחרת ומעדכנת אותך.</p><button class="btn danger" style="width:100%" type="button" id="cx">ביטול האירוע</button>` : '';
+      sheet(evDetails(e) + foot + '<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>', el => {
+        if ($('#cx', el)) $('#cx', el).onclick = async () => { if (confirm('לבטל את האירוע?')) { closeDlg(); await act(() => api('POST', `/api/supplier/events/${e.id}/cancel`, {}), 'האירוע בוטל'); } };
+      });
+    });
   },
   snew() {
-    $('#view').innerHTML = `<h2 class="disp" style="margin-bottom:6px">פרסום אירוע</h2><p class="muted" style="margin:0 0 14px">האירוע יישלח מיד כהתראה לכל בוגרי Export Music. האקדמיה תבחר דיג'יי מבין המבקשים ותעדכן אותך.</p>${eventForm(ME)}`;
-    bindEventForm('/api/supplier/events', () => { TAB = 'sevents'; drawTabs(); render(); });
+    V.innerHTML = `<h1 class="ttl">אירוע חדש</h1><p class="mini" style="margin:-6px 0 14px;line-height:1.6">האירוע יישלח מיד לכל בוגרי Export Music. האקדמיה תבחר דיג'יי מבין המבקשים ותעדכן אותך.</p>${eventForm(ME)}`;
+    bindEventForm('/api/supplier/events', () => go('sevents'));
   },
 
-  // ======== מנהל ========
-  grads() {
-    const order = { pending: 0, active: 1, blocked: 2 };
-    const list = A.grads.slice().sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt);
-    $('#view').innerHTML = `
-<div class="card" style="display:grid;gap:10px;margin-bottom:18px;border-color:var(--red)">
-<b>קישור הרשמה לבוגרים – שלח לכולם, כל אחד נרשם לבד ואתה מאשר</b>
-<div style="direction:ltr;text-align:left;background:#0f0f0f;padding:10px;border-radius:10px;font-size:14px;word-break:break-all">${esc(A.joinLink)}</div>
-<div class="row"><button class="btn sm" type="button" id="shJ">שיתוף</button><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink('', 'היי! פתחנו את פורטל הבוגרים של Export Music 🎧 פרופיל אישי באתר, תעודה עם QR, ביקורות ואירועים מברים ומועדונים. נרשמים כאן: ' + A.joinLink)}">שליחה בוואטסאפ</a><button class="btn ghost sm" type="button" id="cpJ">העתקה</button><button class="btn danger sm" type="button" id="newJ">החלפת קישור</button></div>
+  // ================= מנהל =================
+  async home() {
+    const c = counts(), act1 = A.grads.filter(g => g.status === 'active').length;
+    const pend = A.grads.filter(g => g.status === 'pending'), rv = A.reviews.filter(r => r.status === 'pending');
+    const evs = A.events.filter(e => e.status === 'open' && e.requests.length), bk = A.bookings.filter(b => !b.done);
+    V.innerHTML = `${await pushBar()}<h1 class="ttl">שלום 👋</h1>
+<div class="stats">
+<button class="stat" type="button" onclick="go('grads')"><div class="n">${act1}</div><div class="l">בוגרים פעילים</div></button>
+<button class="stat ${c.pend ? 'hot' : ''}" type="button" onclick="SUB.grads='pending';go('grads')"><div class="n">${c.pend}</div><div class="l">ממתינים לאישור</div></button>
+<button class="stat" type="button" onclick="go('events')"><div class="n">${A.events.filter(e => e.status === 'open').length}</div><div class="l">אירועים פתוחים</div></button>
+<button class="stat ${c.bk ? 'hot' : ''}" type="button" onclick="go('bookings')"><div class="n">${c.bk}</div><div class="l">בקשות הזמנה</div></button>
 </div>
-<div class="between" style="margin-bottom:12px"><h2 class="disp">בוגרים (${A.grads.length})</h2><button class="btn ghost sm" type="button" id="addG">הוספת בוגר ידנית</button></div>
-<div class="list">${list.length ? list.map(g => `<article class="card" style="display:grid;gap:10px">
-<div style="display:flex;gap:14px;align-items:center">${avatar(g.photo, g.name, 64)}<div style="flex:1;min-width:0">
-<div class="between"><b style="font-size:19px">${esc(g.name)}</b><span class="badge ${STATUS[g.status][1]}">${STATUS[g.status][0]}</span></div>
-<div class="muted" style="font-size:14px"><a href="tel:${esc(g.phone)}" style="color:inherit">${esc(g.phone)}</a> · ${esc(g.track || '')} ${esc(g.gradYear || '')} ${g.certNo ? '· ' + esc(g.certNo) : ''}</div>
-<div class="muted" style="font-size:13px">${g.sets.length} סטים · ${g.media.length} מדיה · ${g.reviews.count} ביקורות${g.reviews.avg ? ' (' + g.reviews.avg + '★)' : ''}</div></div></div>
-<div class="row">
-${g.status !== 'active' ? `<button class="btn sm" type="button" data-st="active" data-id="${g.id}">${g.status === 'pending' ? 'אישור' : 'ביטול חסימה'}</button>` : ''}
-${g.status !== 'blocked' ? `<button class="btn danger sm" type="button" data-st="blocked" data-id="${g.id}">חסימה</button>` : ''}
-<button class="btn ghost sm" type="button" data-edit="${g.id}">עריכה</button>
-<button class="btn ghost sm" type="button" data-link="${g.id}">קישור כניסה / איפוס</button>
-${g.status === 'active' ? `<a class="btn ghost sm" href="/dj/${esc(g.slug)}" target="_blank">פרופיל</a><a class="btn ghost sm" href="/cert/${esc(g.slug)}" target="_blank">תעודה</a>` : ''}
-${g.media.length || g.sets.length || g.photo ? `<button class="btn ghost sm" type="button" data-content="${g.id}">תוכן</button>` : ''}
-</div></article>`).join('') : '<div class="empty">עוד אין בוגרים. שלח את קישור ההרשמה</div>'}</div>`;
-    $('#shJ').onclick = () => shareLink(A.joinLink, 'פורטל הבוגרים של Export Music');
-    $('#cpJ').onclick = () => copyText(A.joinLink);
-    $('#newJ').onclick = () => confirm('הקישור הישן יפסיק לעבוד. להמשיך?') && act(() => api('POST', '/api/admin/joincode', {}), 'נוצר קישור חדש');
-    $$('[data-st]').forEach(b => b.onclick = () => (b.dataset.st !== 'blocked' || confirm('לחסום? הפרופיל ירד מהאתר')) && act(() => api('POST', `/api/admin/grads/${b.dataset.id}/status`, { status: b.dataset.st }), 'עודכן'));
-    $$('[data-link]').forEach(b => b.onclick = async () => {
-      const g = A.grads.find(x => x.id === b.dataset.link);
-      const { link } = await api('POST', `/api/admin/grads/${g.id}/link`, {}).catch(e => (toast(e.message, 1), {}));
-      if (link) linkDialog(g.name, g.phone, link, 'קישור לבחירת סיסמה חדשה לפורטל הבוגרים של Export Music: ');
-    });
-    $$('[data-edit]').forEach(b => b.onclick = () => editGrad(A.grads.find(x => x.id === b.dataset.edit)));
-    $$('[data-content]').forEach(b => b.onclick = () => gradContent(A.grads.find(x => x.id === b.dataset.content)));
-    $('#addG').onclick = () => dialog(`<form class="form" id="ag"><h2 class="disp" style="font-size:44px">הוספת בוגר</h2>
+<div class="sub">מחכה לך</div>
+${c.total ? `<div class="items">
+${pend.map(g => `<button class="item" type="button" data-g="${g.id}">${avatar(g.photo, g.name, 44)}<div class="t"><b>${esc(g.name)}</b><span>נרשם לפורטל · מחכה לאישור</span></div><span class="badge yellow">אישור</span></button>`).join('')}
+${rv.map(r => `<button class="item" type="button" onclick="go('reviews')"><div class="t"><b>ביקורת על ${esc(r.gradName || '')}</b><span>${esc(r.name)} · ${stars(r.rating)}</span></div><span class="badge yellow">ביקורת</span></button>`).join('')}
+${evs.map(e => `<button class="item" type="button" data-e="${e.id}"><div class="t"><b>${esc(e.venue)} · ${esc(fmtDate(e.date))}</b><span>${e.requests.length} בוגרים ביקשו · צריך לשבץ</span></div><span class="badge red">שיבוץ</span></button>`).join('')}
+${bk.map(k => `<button class="item" type="button" onclick="go('bookings')"><div class="t"><b>${esc(k.name)} רוצה דיג'יי</b><span>${esc(k.eventType || '')}${k.gradName ? ' · ' + esc(k.gradName) : ''}</span></div><span class="badge">הזמנה</span></button>`).join('')}
+</div>` : '<div class="empty">הכול מטופל ✓</div>'}`;
+    bindPush();
+    $$('[data-g]').forEach(b => b.onclick = () => gradSheet(A.grads.find(x => x.id === b.dataset.g)));
+    $$('[data-e]').forEach(b => b.onclick = () => adminEventSheet(A.events.find(x => x.id === b.dataset.e)));
+  },
+  grads() {
+    const f = SUB.grads || 'all', q = (SUB.q || '').trim();
+    let list = A.grads.slice().sort((a, b) => ({ pending: 0, active: 1, blocked: 2 }[a.status] - { pending: 0, active: 1, blocked: 2 }[b.status]) || a.name.localeCompare(b.name, 'he'));
+    if (f !== 'all') list = list.filter(g => g.status === f);
+    if (q) list = list.filter(g => g.name.includes(q) || g.phone.includes(q.replace(/\D/g, '') || '§'));
+    const n = s => A.grads.filter(g => g.status === s).length;
+    V.innerHTML = `<div class="between"><h1 class="ttl">בוגרים</h1><div class="row"><button class="btn ghost sm" type="button" onclick="go('join')">קישור הרשמה</button><button class="btn sm" type="button" id="addG">+ הוספה</button></div></div>
+<div class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg><input id="q" type="search" placeholder="חיפוש לפי שם או טלפון" value="${esc(q)}" aria-label="חיפוש בוגר"></div>
+${seg('grads', [['all', `הכול (${A.grads.length})`], ['pending', `ממתינים (${n('pending')})`], ['active', `פעילים (${n('active')})`], ['blocked', `חסומים (${n('blocked')})`]], 'all')}
+${list.length ? `<div class="items">${list.map(g => `<button class="item" type="button" data-g="${g.id}">${avatar(g.photo, g.name, 44)}<div class="t"><b>${esc(g.name)}</b><span>${esc(g.track || '')}${g.reviews.count ? ` · ${g.reviews.avg}★` : ''} · ${g.sets.length} סטים</span></div><span class="badge ${STATUS[g.status][1]}">${STATUS[g.status][0]}</span>${CHEV}</button>`).join('')}</div>` : '<div class="empty">אין בוגרים כאן</div>'}`;
+    bindSeg();
+    $('#q').oninput = e => { SUB.q = e.target.value; const pos = e.target.selectionStart; VIEWS.grads(); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); };
+    $$('[data-g]').forEach(b => b.onclick = () => gradSheet(A.grads.find(x => x.id === b.dataset.g)));
+    $('#addG').onclick = () => sheet(`<form class="form" id="ag"><h2 class="ttl" style="margin:0">הוספת בוגר</h2>
 <label class="f">שם מלא<input name="name" required></label><label class="f">טלפון<input name="phone" required inputmode="tel"></label>
-<div class="two"><label class="f">מסלול<select name="track"><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label><label class="f">שנת סיום<input name="gradYear" inputmode="numeric" maxlength="4"></label></div>
-<div class="row"><button class="btn" type="submit">הוספה וקבלת קישור</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button></div></form>`, el => {
-      $('#ag', el).onsubmit = async e => {
-        e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
-        const r = await act(() => api('POST', '/api/admin/grads', d));
-        if (r) linkDialog(d.name, d.phone, r.link, 'היי! פתחתי לך פרופיל בפורטל הבוגרים של Export Music 🎧 בחר סיסמה כאן: ');
-      };
+<div class="two"><label class="f">מסלול<select name="track"><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label><label class="f">שנת סיום<input name="gradYear" inputmode="numeric" maxlength="4" value="${new Date().getFullYear()}"></label></div>
+<div class="acts"><button class="btn" type="submit">הוספה</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button></div></form>`, el => {
+      $('#ag', el).onsubmit = async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const r = await act(() => api('POST', '/api/admin/grads', d)); if (r && r.link) linkSheet(d.name, d.phone, r.link, 'היי! פתחתי לך פרופיל בפורטל הבוגרים של Export Music 🎧 בחר סיסמה כאן: '); };
     });
   },
   aevents() {
-    $('#view').innerHTML = `<div class="between" style="margin-bottom:14px"><h2 class="disp">אירועים</h2><button class="btn" type="button" id="newE">אירוע חדש</button></div>
-<div class="grid">${A.events.length ? A.events.map(e => eventCard(e, `
-${e.assigned ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33"><b>שובץ: ${esc(e.assigned.name)}</b> · <a href="tel:${esc(e.assigned.phone)}">${esc(e.assigned.phone)}</a></div>` : ''}
-${e.status !== 'cancelled' ? `<div style="display:grid;gap:8px"><b>בקשות (${e.requests.length})</b>${e.requests.length ? e.requests.map(r => `<div class="between" style="background:#0f0f0f;padding:8px 10px;border-radius:12px">
-<span><a href="/dj/${esc(r.slug)}" target="_blank">${esc(r.name)}</a>${r.reviews.avg ? ` <span class="stars" style="font-size:13px">${r.reviews.avg}★</span>` : ''}</span>
-${e.assigned && e.assigned.id === r.gradId ? '<span class="badge">משובץ</span>' : `<button class="btn sm" type="button" data-assign="${e.id}" data-g="${r.gradId}">שיבוץ</button>`}</div>`).join('') : '<span class="muted">עוד אין בקשות</span>'}</div>` : ''}
-<div class="row">${e.status === 'cancelled' || e.status === 'assigned' ? `<button class="btn ghost sm" type="button" data-reopen="${e.id}">פתיחה מחדש</button>` : ''}${e.status !== 'cancelled' ? `<button class="btn danger sm" type="button" data-cx="${e.id}">ביטול</button>` : `<button class="btn danger sm" type="button" data-rm="${e.id}">מחיקה</button>`}</div>`)).join('') : '<div class="empty">עוד אין אירועים</div>'}</div>`;
-    $('#newE').onclick = () => { dialog(`<h2 class="disp" style="font-size:44px;margin-bottom:10px">אירוע חדש</h2>${eventForm(null)}<button class="btn ghost" type="button" onclick="closeDlg()" style="margin-top:10px">סגירה</button>`, el => {
+    const f = SUB.ev || 'open';
+    const list = A.events.filter(e => f === 'open' ? e.status === 'open' : f === 'assigned' ? e.status === 'assigned' : e.status === 'cancelled');
+    V.innerHTML = `<div class="between"><h1 class="ttl">אירועים</h1><button class="btn sm" type="button" id="newE">+ אירוע</button></div>
+${seg('ev', [['open', 'פתוחים'], ['assigned', 'שובצו'], ['cancelled', 'בוטלו']], 'open')}
+${list.length ? `<div class="items">${list.map(e => evRow(e, e.assigned ? `<span class="mini">${esc(e.assigned.name)}</span>` : e.status === 'open' ? `<span class="badge ${e.requests.length ? 'yellow' : 'gray'}">${e.requests.length} בקשות</span>` : '')).join('')}</div>` : '<div class="empty">אין אירועים כאן</div>'}`;
+    bindSeg();
+    $$('[data-ev]').forEach(b => b.onclick = () => adminEventSheet(A.events.find(x => x.id === b.dataset.ev)));
+    $('#newE').onclick = () => sheet(`<h2 class="ttl" style="margin:0 0 10px">אירוע חדש</h2>${eventForm(null)}<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">ביטול</button>`, el => {
       const sel = $('[name=supplierId]', el);
       sel.onchange = () => { const s = A.suppliers.find(x => x.id === sel.value); if (s) { $('[name=venue]', el).value = s.venue; $('[name=address]', el).value = s.address; } };
       bindEventForm('/api/admin/events', closeDlg);
-    }); };
-    $$('[data-assign]').forEach(b => b.onclick = () => confirm('לשבץ את הבוגר? הוא ושאר המבקשים יקבלו הודעה') && act(() => api('POST', `/api/admin/events/${b.dataset.assign}/assign`, { gradId: b.dataset.g }), 'שובץ ונשלחה הודעה'));
-    $$('[data-cx]').forEach(b => b.onclick = () => confirm('לבטל את האירוע?') && act(() => api('POST', `/api/admin/events/${b.dataset.cx}/status`, { status: 'cancelled' }), 'בוטל'));
-    $$('[data-reopen]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/events/${b.dataset.reopen}/status`, { status: 'open' }), 'נפתח מחדש'));
-    $$('[data-rm]').forEach(b => b.onclick = () => confirm('למחוק לגמרי?') && act(() => api('DELETE', `/api/admin/events/${b.dataset.rm}`), 'נמחק'));
-  },
-  areviews() {
-    $('#view').innerHTML = `<h2 class="disp" style="margin-bottom:14px">ביקורות</h2><div class="list">${A.reviews.length ? A.reviews.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)).map(r => `<div class="card" style="display:grid;gap:8px">
-<div class="between"><b>${esc(r.name)} ← ${esc(r.gradName || '')}</b><span class="stars">${stars(r.rating)}</span></div>
-<div class="row">${r.status === 'pending' ? '<span class="badge yellow">ממתינה</span>' : '<span class="badge">מאושרת</span>'}<span class="muted" style="font-size:13px">${esc(r.eventType || '')} · ${new Date(r.createdAt).toLocaleDateString('he-IL')}</span></div>
-<p style="margin:0;white-space:pre-line">${esc(r.text)}</p>
-<div class="row">${r.status === 'pending' ? `<button class="btn sm" type="button" data-ok="${r.id}">אישור</button>` : ''}<button class="btn danger sm" type="button" data-rm="${r.id}">מחיקה</button></div></div>`).join('') : '<div class="empty">אין ביקורות</div>'}</div>`;
-    $$('[data-ok]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/reviews/${b.dataset.ok}/approve`, {}), 'אושרה'));
-    $$('[data-rm]').forEach(b => b.onclick = () => confirm('למחוק את הביקורת?') && act(() => api('DELETE', `/api/admin/reviews/${b.dataset.rm}`), 'נמחקה'));
+    });
   },
   suppliers() {
-    $('#view').innerHTML = `<div class="between" style="margin-bottom:14px"><h2 class="disp">ספקים – ברים ומועדונים</h2><button class="btn" type="button" id="addS">חיבור ספק</button></div>
-<div class="list">${A.suppliers.length ? A.suppliers.map(s => `<div class="card between"><div><b style="font-size:18px">${esc(s.venue)}</b> <span class="muted">· ${esc(s.name)}</span>
-<div class="muted" style="font-size:14px">${esc(s.address)} · <a href="tel:${esc(s.phone)}" style="color:inherit">${esc(s.phone)}</a></div>
-<div class="row" style="margin-top:6px">${s.disabled ? '<span class="badge gray">מושבת</span>' : s.active ? '<span class="badge">מחובר</span>' : '<span class="badge yellow">עוד לא נכנס</span>'}<span class="muted" style="font-size:13px">${A.events.filter(e => e.supplierId === s.id).length} אירועים</span></div></div>
-<div class="row"><button class="btn ghost sm" type="button" data-link="${s.id}">קישור כניסה</button><button class="btn ${s.disabled ? 'ghost' : 'danger'} sm" type="button" data-dis="${s.id}" data-v="${s.disabled ? '' : '1'}">${s.disabled ? 'הפעלה' : 'השבתה'}</button></div></div>`).join('') : '<div class="empty">עוד לא חיברת ספקים</div>'}</div>`;
-    $('#addS').onclick = () => dialog(`<form class="form" id="as"><h2 class="disp" style="font-size:44px">חיבור ספק</h2>
+    V.innerHTML = `<div class="between"><h1 class="ttl">ספקים</h1><button class="btn sm" type="button" id="addS">+ חיבור ספק</button></div>
+<p class="mini" style="margin:-6px 0 14px">בעלי ברים ומועדונים שמפרסמים אירועים לבוגרים.</p>
+${A.suppliers.length ? `<div class="items">${A.suppliers.map(s => `<button class="item" type="button" data-s="${s.id}"><div class="t"><b>${esc(s.venue)}</b><span>${esc(s.name)} · ${A.events.filter(e => e.supplierId === s.id).length} אירועים</span></div>${s.disabled ? '<span class="badge gray">מושבת</span>' : s.active ? '<span class="badge">מחובר</span>' : '<span class="badge yellow">לא נכנס</span>'}${CHEV}</button>`).join('')}</div>` : '<div class="empty">עוד לא חיברת ספקים</div>'}`;
+    $$('[data-s]').forEach(b => b.onclick = () => {
+      const s = A.suppliers.find(x => x.id === b.dataset.s);
+      sheet(`<h2 class="ttl" style="margin:0">${esc(s.venue)}</h2><div class="kv" style="margin:10px 0 16px"><b>בעלים</b><span>${esc(s.name)}</span><b>טלפון</b><span><a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></span><b>כתובת</b><span>${esc(s.address || '—')}</span></div>
+<div class="acts"><button class="btn" type="button" id="sl">קישור כניסה</button><button class="btn ${s.disabled ? 'ghost' : 'danger'}" type="button" id="sd">${s.disabled ? 'הפעלה' : 'השבתה'}</button></div>
+<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => {
+        $('#sl', el).onclick = async () => { const r = await api('POST', `/api/admin/suppliers/${s.id}/link`, {}).catch(e => toast(e.message, 1)); if (r) linkSheet(s.name, s.phone, r.link, `היי ${s.name}, קישור כניסה לפורטל של Export Music: `); };
+        $('#sd', el).onclick = async () => { closeDlg(); await act(() => api('POST', `/api/admin/suppliers/${s.id}/disable`, { disabled: !s.disabled }), 'עודכן'); };
+      });
+    });
+    $('#addS').onclick = () => sheet(`<form class="form" id="as"><h2 class="ttl" style="margin:0">חיבור ספק</h2>
 <label class="f">שם בעל המקום<input name="name" required></label><label class="f">שם המקום<input name="venue" required></label>
 <label class="f">טלפון<input name="phone" required inputmode="tel"></label><label class="f">כתובת<input name="address"></label>
-<div class="row"><button class="btn" type="submit">יצירת קישור כניסה</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button></div></form>`, el => {
-      $('#as', el).onsubmit = async e => {
-        e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
-        const r = await act(() => api('POST', '/api/admin/suppliers', d));
-        if (r) linkDialog(d.name, d.phone, r.link, `היי ${d.name}, חיברתי את ${d.venue} לפורטל הבוגרים של Export Music 🎧 מכאן אפשר לפרסם אירוע והוא יישלח לכל הדיג'יים הבוגרים שלנו. כניסה ובחירת סיסמה: `);
-      };
+<div class="acts"><button class="btn" type="submit">יצירת קישור</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button></div></form>`, el => {
+      $('#as', el).onsubmit = async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const r = await act(() => api('POST', '/api/admin/suppliers', d)); if (r && r.link) linkSheet(d.name, d.phone, r.link, `היי ${d.name}, חיברתי את ${d.venue} לפורטל של Export Music 🎧 מכאן מפרסמים אירוע והוא נשלח לכל הדיג'יים הבוגרים שלנו. כניסה ובחירת סיסמה: `); };
     });
-    $$('[data-link]').forEach(b => b.onclick = async () => {
-      const s = A.suppliers.find(x => x.id === b.dataset.link);
-      const { link } = await api('POST', `/api/admin/suppliers/${s.id}/link`, {}).catch(e => (toast(e.message, 1), {}));
-      if (link) linkDialog(s.name, s.phone, link, `היי ${s.name}, קישור כניסה לפורטל של Export Music: `);
-    });
-    $$('[data-dis]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/suppliers/${b.dataset.dis}/disable`, { disabled: !!b.dataset.v }), 'עודכן'));
+  },
+  more() {
+    const c = counts();
+    V.innerHTML = `<h1 class="ttl">עוד</h1><div class="items">
+<button class="item" type="button" onclick="go('reviews')"><div class="t"><b>ביקורות</b><span>אישור ומחיקה</span></div>${c.rv ? `<span class="badge yellow">${c.rv}</span>` : ''}${CHEV}</button>
+<button class="item" type="button" onclick="go('bookings')"><div class="t"><b>בקשות הזמנה מהאתר</b><span>אנשים שרוצים דיג'יי</span></div>${c.bk ? `<span class="badge red">${c.bk}</span>` : ''}${CHEV}</button>
+<button class="item" type="button" onclick="go('join')"><div class="t"><b>קישור הרשמה לבוגרים</b><span>שולחים לכולם, אתה מאשר</span></div>${CHEV}</button>
+<button class="item" type="button" onclick="go('signature')"><div class="t"><b>חתימת מנהל האקדמיה</b><span>${A.signature ? 'מופיעה על כל התעודות' : 'עוד לא הוגדרה'}</span></div>${CHEV}</button>
+<a class="item" href="/" target="_blank" style="text-decoration:none"><div class="t"><b>האתר הציבורי</b><span>איך הלקוחות רואים את הבוגרים</span></div>${CHEV}</a>
+<button class="item" type="button" id="pushT"><div class="t"><b>התראות לטלפון</b><span>הפעלה / בדיקה</span></div>${CHEV}</button>
+</div>`;
+    $('#pushT').onclick = async () => { try { await enablePush(); toast('נשלחה התראת בדיקה'); } catch (e) { toast(e.message, 1); } };
+  },
+  join() {
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">קישור הרשמה</h1>
+<p class="mini" style="line-height:1.6;margin:-6px 0 14px">שולחים לכל הבוגרים. כל אחד נרשם לבד, ומופיע באתר רק אחרי שאתה מאשר.</p>
+<div class="card" style="direction:ltr;text-align:left;font-size:14px;word-break:break-all">${esc(A.joinLink)}</div>
+<div class="acts" style="margin-top:12px"><a class="btn" target="_blank" rel="noopener" href="${waLink('', 'היי! פתחנו את פורטל הבוגרים של Export Music 🎧 פרופיל אישי באתר, תעודה עם QR, ביקורות ואירועים מברים ומועדונים. נרשמים כאן: ' + A.joinLink)}">וואטסאפ</a><button class="btn ghost" type="button" id="cpJ">העתקה</button></div>
+<button class="btn danger" type="button" id="newJ" style="width:100%;margin-top:22px">החלפת קישור (הישן יפסיק לעבוד)</button>`;
+    $('#cpJ').onclick = () => copyText(A.joinLink);
+    $('#newJ').onclick = () => confirm('הקישור הישן יפסיק לעבוד. להמשיך?') && act(() => api('POST', '/api/admin/joincode', {}), 'נוצר קישור חדש');
+  },
+  signature() {
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">חתימת מנהל האקדמיה</h1>
+<p class="mini" style="line-height:1.6;margin:-6px 0 14px">החתימה תופיע קבוע על כל תעודות הבוגרים. חותמים עם האצבע במסגרת הלבנה.</p>
+${A.signature ? `<div class="card" style="background:#fff;margin-bottom:14px;text-align:center"><img src="${esc(A.signature)}" alt="החתימה הנוכחית" style="max-height:90px;margin:0 auto"></div><p class="mini" style="margin:0 0 8px">חתימה חדשה תחליף את הנוכחית:</p>` : ''}
+<canvas class="sigpad" id="pad" aria-label="משטח חתימה"></canvas>
+<div class="acts" style="margin-top:10px"><button class="btn" type="button" id="sv">שמירת החתימה</button><button class="btn ghost" type="button" id="cl">ניקוי</button></div>
+<label class="btn ghost" style="width:100%;margin-top:8px">או העלאת תמונה של חתימה<input type="file" accept="image/png,image/jpeg" id="sigFile" class="hide"></label>
+${A.signature ? '<button class="btn danger" type="button" id="rm" style="width:100%;margin-top:18px">הסרת החתימה מהתעודות</button>' : ''}`;
+    const c = $('#pad'), r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    c.width = r.width * dpr; c.height = r.height * dpr;
+    const x = c.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0B0B0B';
+    let drawing = false, used = false;
+    const pt = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = e => { drawing = used = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pt(e)); };
+    c.onpointermove = e => { if (!drawing) return; x.lineTo(...pt(e)); x.stroke(); };
+    c.onpointerup = c.onpointercancel = () => drawing = false;
+    $('#cl').onclick = () => { x.clearRect(0, 0, c.width, c.height); used = false; };
+    $('#sv').onclick = async () => {
+      if (!used) return toast('חתום קודם במסגרת', 1);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+      act(() => api('POST', '/api/admin/signature', undefined, blob), 'החתימה נשמרה ותופיע על כל התעודות');
+    };
+    $('#sigFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; act(async () => api('POST', '/api/admin/signature', undefined, await shrinkImage(f, 900)), 'החתימה נשמרה'); };
+    if ($('#rm')) $('#rm').onclick = () => confirm('להסיר את החתימה?') && act(() => api('DELETE', '/api/admin/signature'), 'הוסרה');
+  },
+  areviews() {
+    const f = SUB.rv || 'pending';
+    const list = A.reviews.filter(r => r.status === (f === 'pending' ? 'pending' : 'approved'));
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">ביקורות</h1>
+${seg('rv', [['pending', `ממתינות (${A.reviews.filter(r => r.status === 'pending').length})`], ['approved', 'מאושרות']], 'pending')}
+<div class="list">${list.length ? list.map(r => `<div class="card" style="padding:14px;display:grid;gap:8px">
+<div class="between"><b>${esc(r.name)} ← ${esc(r.gradName || '')}</b><span class="stars">${stars(r.rating)}</span></div>
+<span class="mini">${esc(r.eventType || '')} · ${new Date(r.createdAt).toLocaleDateString('he-IL')}</span>
+<p style="margin:0;white-space:pre-line">${esc(r.text)}</p>
+<div class="acts">${r.status === 'pending' ? `<button class="btn sm" type="button" data-ok="${r.id}">אישור</button>` : ''}<button class="btn danger sm" type="button" data-rm="${r.id}">מחיקה</button></div></div>`).join('') : '<div class="empty">אין ביקורות כאן</div>'}</div>`;
+    bindSeg();
+    $$('[data-ok]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/reviews/${b.dataset.ok}/approve`, {}), 'אושרה ועלתה לפרופיל'));
+    $$('[data-rm]').forEach(b => b.onclick = () => confirm('למחוק את הביקורת?') && act(() => api('DELETE', `/api/admin/reviews/${b.dataset.rm}`), 'נמחקה'));
   },
   bookings() {
-    $('#view').innerHTML = `<h2 class="disp" style="margin-bottom:14px">בקשות הזמנה מהאתר</h2><div class="list">${A.bookings.length ? A.bookings.map(k => `<div class="card" style="display:grid;gap:8px;${k.done ? 'opacity:.6' : ''}">
-<div class="between"><b style="font-size:18px">${esc(k.name)}</b><span class="muted" style="font-size:13px">${new Date(k.createdAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
-<div class="kv"><b>אירוע</b><span>${esc(k.eventType || '—')}${k.date ? ' · ' + esc(fmtDate(k.date)) : ''}</span>${k.gradName ? `<b>דיג'יי</b><span>${esc(k.gradName)}</span>` : ''}${k.notes ? `<b>פרטים</b><span style="white-space:pre-line">${esc(k.notes)}</span>` : ''}</div>
-<div class="row"><a class="btn sm" href="tel:${esc(k.phone)}">${esc(k.phone)}</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(k.phone, 'היי ' + k.name + ', כאן Export Music לגבי הזמנת הדיג\'יי 🎧')}">וואטסאפ</a>
-<button class="btn ghost sm" type="button" data-done="${k.id}" data-v="${k.done ? '' : '1'}">${k.done ? 'החזרה לפתוחות' : 'טופל'}</button><button class="btn danger sm" type="button" data-rm="${k.id}">מחיקה</button></div></div>`).join('') : '<div class="empty">אין בקשות</div>'}</div>`;
+    const f = SUB.bk || 'new';
+    const list = A.bookings.filter(k => f === 'new' ? !k.done : k.done);
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">בקשות הזמנה</h1>
+${seg('bk', [['new', `חדשות (${A.bookings.filter(k => !k.done).length})`], ['done', 'טופלו']], 'new')}
+<div class="list">${list.length ? list.map(k => `<div class="card" style="padding:14px;display:grid;gap:8px">
+<div class="between"><b style="font-size:17px">${esc(k.name)}</b><span class="mini">${new Date(k.createdAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
+<span class="mini">${esc(k.eventType || 'אירוע')}${k.date ? ' · ' + esc(fmtDate(k.date)) : ''}${k.gradName ? ' · ביקש את ' + esc(k.gradName) : ''}</span>
+${k.notes ? `<p style="margin:0;white-space:pre-line">${esc(k.notes)}</p>` : ''}
+<div class="acts"><a class="btn sm" href="tel:${esc(k.phone)}">התקשרות</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(k.phone, 'היי ' + k.name + ', כאן Export Music לגבי הזמנת הדיג\'יי 🎧')}">וואטסאפ</a>
+<button class="btn ghost sm" type="button" data-done="${k.id}" data-v="${k.done ? '' : '1'}">${k.done ? 'החזרה לחדשות' : 'סימון כטופל'}</button><button class="btn danger sm" type="button" data-rm="${k.id}">מחיקה</button></div></div>`).join('') : '<div class="empty">אין בקשות כאן</div>'}</div>`;
+    bindSeg();
     $$('[data-done]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/bookings/${b.dataset.done}/done`, { done: !!b.dataset.v })));
     $$('[data-rm]').forEach(b => b.onclick = () => confirm('למחוק?') && act(() => api('DELETE', `/api/admin/bookings/${b.dataset.rm}`), 'נמחק'));
   }
 };
 
-function linkDialog(name, phone, link, msg) {
-  dialog(`<div class="form"><h2 class="disp" style="font-size:44px">קישור עבור ${esc(name)}</h2>
-<p class="muted" style="margin:0">הקישור אישי, בתוקף 14 יום ולשימוש חד-פעמי.</p>
-<div style="direction:ltr;text-align:left;background:#0f0f0f;padding:10px;border-radius:10px;font-size:14px;word-break:break-all">${esc(link)}</div>
-<div class="row"><a class="btn" target="_blank" rel="noopener" href="${waLink(phone, msg + link)}">שליחה בוואטסאפ</a><button class="btn ghost" type="button" id="cpl">העתקה</button><button class="btn ghost" type="button" onclick="closeDlg()">סגירה</button></div></div>`,
-    el => $('#cpl', el).onclick = () => copyText(link));
+// ---------- חלונות מנהל ----------
+function gradSheet(g) {
+  sheet(`<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${avatar(g.photo, g.name, 72)}<div style="min-width:0"><h2 class="ttl" style="margin:0;font-size:36px">${esc(g.name)}</h2><span class="badge ${STATUS[g.status][1]}">${STATUS[g.status][0]}</span></div></div>
+<div class="kv" style="margin-bottom:14px"><b>טלפון</b><span><a href="tel:${esc(g.phone)}">${esc(g.phone)}</a></span><b>מסלול</b><span>${esc(g.track || '—')} ${esc(g.gradYear || '')}</span><b>תעודה</b><span>${esc(g.certNo || '—')}</span><b>תוכן</b><span>${g.sets.length} סטים · ${g.media.length} מדיה · ${g.reviews.count} ביקורות${g.reviews.avg ? ` (${g.reviews.avg}★)` : ''}</span></div>
+<div class="acts">
+${g.status !== 'active' ? `<button class="btn" type="button" data-st="active">${g.status === 'pending' ? 'אישור' : 'ביטול חסימה'}</button>` : ''}
+${g.status === 'active' ? `<a class="btn ghost" href="/dj/${esc(g.slug)}" target="_blank">פרופיל באתר</a><a class="btn ghost" href="/cert/${esc(g.slug)}" target="_blank">תעודה</a>` : ''}
+<button class="btn ghost" type="button" id="ed">עריכת פרטים</button>
+<button class="btn ghost" type="button" id="lk">קישור כניסה / איפוס</button>
+${g.media.length || g.sets.length || g.photo ? '<button class="btn ghost" type="button" id="ct">ניהול תוכן</button>' : ''}
+${g.status !== 'blocked' ? '<button class="btn danger" type="button" data-st="blocked">חסימה</button>' : ''}
+</div><button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => {
+    $$('[data-st]', el).forEach(b => b.onclick = async () => { if (b.dataset.st === 'blocked' && !confirm('לחסום? הפרופיל ירד מהאתר')) return; closeDlg(); await act(() => api('POST', `/api/admin/grads/${g.id}/status`, { status: b.dataset.st }), b.dataset.st === 'active' ? 'אושר ועלה לאתר' : 'נחסם'); });
+    $('#ed', el).onclick = () => editGrad(g);
+    $('#lk', el).onclick = async () => { const r = await api('POST', `/api/admin/grads/${g.id}/link`, {}).catch(e => toast(e.message, 1)); if (r) linkSheet(g.name, g.phone, r.link, 'קישור לבחירת סיסמה לפורטל הבוגרים של Export Music: '); };
+    if ($('#ct', el)) $('#ct', el).onclick = () => gradContent(g);
+  });
+}
+function adminEventSheet(e) {
+  sheet(evDetails(e) + `
+${e.assigned ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;margin-bottom:12px"><b>שובץ: ${esc(e.assigned.name)}</b> · <a href="tel:${esc(e.assigned.phone)}">${esc(e.assigned.phone)}</a></div>` : ''}
+${e.status !== 'cancelled' ? `<div class="sub" style="margin-top:4px">בקשות (${e.requests.length})</div>${e.requests.length ? `<div class="items">${e.requests.map(r => `<div class="item" style="cursor:default"><div class="t"><b>${esc(r.name)}</b><span>${r.reviews.avg ? r.reviews.avg + '★ · ' : ''}<a href="/dj/${esc(r.slug)}" target="_blank">פרופיל</a></span></div>${e.assigned && e.assigned.id === r.gradId ? '<span class="badge">משובץ</span>' : `<button class="btn sm" type="button" data-as="${r.gradId}">שיבוץ</button>`}</div>`).join('')}</div>` : '<div class="empty">עוד אין בקשות</div>'}` : ''}
+<div class="acts" style="margin-top:14px">${e.status !== 'open' ? '<button class="btn ghost" type="button" id="ro">פתיחה מחדש</button>' : ''}${e.status !== 'cancelled' ? '<button class="btn danger" type="button" id="cx">ביטול אירוע</button>' : '<button class="btn danger" type="button" id="rm">מחיקה</button>'}</div>
+<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => {
+    $$('[data-as]', el).forEach(b => b.onclick = async () => { if (!confirm('לשבץ? הבוגר, שאר המבקשים והספק יקבלו הודעה')) return; closeDlg(); await act(() => api('POST', `/api/admin/events/${e.id}/assign`, { gradId: b.dataset.as }), 'שובץ ונשלחה הודעה'); });
+    if ($('#ro', el)) $('#ro', el).onclick = async () => { closeDlg(); await act(() => api('POST', `/api/admin/events/${e.id}/status`, { status: 'open' }), 'נפתח מחדש'); };
+    if ($('#cx', el)) $('#cx', el).onclick = async () => { if (!confirm('לבטל את האירוע?')) return; closeDlg(); await act(() => api('POST', `/api/admin/events/${e.id}/status`, { status: 'cancelled' }), 'בוטל'); };
+    if ($('#rm', el)) $('#rm', el).onclick = async () => { if (!confirm('למחוק לגמרי?')) return; closeDlg(); await act(() => api('DELETE', `/api/admin/events/${e.id}`), 'נמחק'); };
+  });
+}
+function linkSheet(name, phone, link, msg) {
+  sheet(`<h2 class="ttl" style="margin:0">קישור עבור ${esc(name)}</h2>
+<p class="mini" style="margin:6px 0 12px">אישי, חד-פעמי, בתוקף 14 יום.</p>
+<div class="card" style="direction:ltr;text-align:left;font-size:14px;word-break:break-all">${esc(link)}</div>
+<div class="acts" style="margin-top:12px"><a class="btn" target="_blank" rel="noopener" href="${waLink(phone, msg + link)}">שליחה בוואטסאפ</a><button class="btn ghost" type="button" id="cpl">העתקה</button></div>
+<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => $('#cpl', el).onclick = () => copyText(link));
 }
 function editGrad(g) {
-  dialog(`<form class="form" id="eg"><h2 class="disp" style="font-size:44px">עריכת ${esc(g.name)}</h2>
+  sheet(`<form class="form" id="eg"><h2 class="ttl" style="margin:0">עריכת ${esc(g.name)}</h2>
 <label class="f">שם<input name="name" value="${esc(g.name)}" required></label><label class="f">טלפון<input name="phone" value="${esc(g.phone)}" inputmode="tel"></label>
 <div class="two"><label class="f">מסלול<input name="track" value="${esc(g.track)}"></label><label class="f">שנת סיום<input name="gradYear" value="${esc(g.gradYear)}"></label></div>
 <label class="f">מס' תעודה<input name="certNo" value="${esc(g.certNo)}"></label>
 <label class="f">תיאור בפרופיל<textarea name="bio">${esc(g.bio)}</textarea></label>
-<div class="row"><button class="btn" type="submit">שמירה</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button><button class="btn danger" type="button" id="delG">מחיקת בוגר</button></div></form>`, el => {
+<div class="acts"><button class="btn" type="submit">שמירה</button><button class="btn ghost" type="button" onclick="closeDlg()">ביטול</button></div>
+<button class="btn danger" type="button" id="delG" style="width:100%">מחיקת הבוגר לגמרי</button></form>`, el => {
     $('#eg', el).onsubmit = async e => { e.preventDefault(); if (await act(() => api('PUT', '/api/admin/grads/' + g.id, Object.fromEntries(new FormData(e.target))), 'נשמר')) closeDlg(); };
-    $('#delG', el).onclick = async () => { if (confirm(`למחוק את ${g.name} לגמרי, כולל תמונות וביקורות? אי אפשר לשחזר`)) { await act(() => api('DELETE', '/api/admin/grads/' + g.id), 'נמחק'); closeDlg(); } };
+    $('#delG', el).onclick = async () => { if (confirm(`למחוק את ${g.name} לגמרי, כולל תמונות וביקורות? אי אפשר לשחזר`)) { closeDlg(); await act(() => api('DELETE', '/api/admin/grads/' + g.id), 'נמחק'); } };
   });
 }
 function gradContent(g) {
-  dialog(`<div class="form"><h2 class="disp" style="font-size:44px">התוכן של ${esc(g.name)}</h2>
-${g.photo ? `<div class="row">${avatar(g.photo, g.name, 64)}<button class="btn danger sm" type="button" id="rmPh">הסרת תמונת פרופיל</button></div>` : ''}
-${g.sets.length ? `<b>סטים</b>${g.sets.map(s => `<div class="between"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)} · ${esc(s.provider)}</a><button class="btn danger sm" type="button" data-rs="${s.id}">מחיקה</button></div>`).join('')}` : ''}
-${g.media.length ? `<b>מדיה</b><div class="media">${g.media.map(m => `<div class="m" style="${m.hidden ? 'opacity:.4' : ''}">${m.kind === 'video' ? `<video src="${esc(m.src)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="">`}
+  sheet(`<h2 class="ttl" style="margin:0 0 12px">התוכן של ${esc(g.name)}</h2>
+${g.photo ? `<div class="between" style="margin-bottom:14px">${avatar(g.photo, g.name, 56)}<button class="btn danger sm" type="button" id="rmPh">הסרת תמונת פרופיל</button></div>` : ''}
+${g.sets.length ? `<div class="sub">סטים</div><div class="items">${g.sets.map(s => `<div class="item" style="cursor:default"><div class="t"><b><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></b><span>${esc(s.provider)}</span></div><button class="btn danger sm" type="button" data-rs="${s.id}">מחיקה</button></div>`).join('')}</div>` : ''}
+${g.media.length ? `<div class="sub">תמונות וסרטונים</div><div class="media">${g.media.map(m => `<div class="m" style="${m.hidden ? 'opacity:.4' : ''}">${m.kind === 'video' ? `<video src="${esc(m.src)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="">`}
 <div class="row" style="position:absolute;bottom:6px;right:6px"><button class="btn white sm" type="button" data-hide="${m.id}" data-v="${m.hidden ? '' : '1'}">${m.hidden ? 'הצגה' : 'הסתרה'}</button><button class="btn danger sm" type="button" data-rm="${m.id}" aria-label="מחיקה">✕</button></div></div>`).join('')}</div>` : ''}
-<button class="btn ghost" type="button" onclick="closeDlg()">סגירה</button></div>`, el => {
-    const refresh = async () => { await loadAdmin(); drawTabs(); render(); gradContent(A.grads.find(x => x.id === g.id)); };
+<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:14px">סגירה</button>`, el => {
+    const refresh = async () => { A = await api('GET', '/api/admin/overview'); draw(); gradContent(A.grads.find(x => x.id === g.id)); };
     if ($('#rmPh', el)) $('#rmPh', el).onclick = async () => { await api('DELETE', `/api/admin/grads/${g.id}/photo`); refresh(); };
     $$('[data-rs]', el).forEach(b => b.onclick = async () => { await api('DELETE', `/api/admin/grads/${g.id}/sets/${b.dataset.rs}`); refresh(); });
     $$('[data-hide]', el).forEach(b => b.onclick = async () => { await api('POST', `/api/admin/grads/${g.id}/media/${b.dataset.hide}`, { hidden: !!b.dataset.v }); refresh(); });
     $$('[data-rm]', el).forEach(b => b.onclick = async () => { if (confirm('למחוק לצמיתות?')) { await api('DELETE', `/api/admin/grads/${g.id}/media/${b.dataset.rm}`); refresh(); } });
   });
 }
-boot().catch(e => $('#view').innerHTML = `<div class="empty">${esc(e.message)}</div>`);
+boot().catch(e => V.innerHTML = `<div class="empty">${esc(e.message)}</div>`);
 </script>
 </body>
 </html>
