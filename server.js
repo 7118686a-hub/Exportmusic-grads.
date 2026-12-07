@@ -375,7 +375,12 @@ route('POST', '/api/join/token', null, async (req, res) => {
 
 // ציבורי
 route('GET', '/api/public/djs', null, async (req, res) => {
-  ok(res, { djs: db.grads.filter(g => g.status === 'active').map(g => publicGrad(g, false)) });
+  // רוטציה שבועית: כל שבוע עשרת הראשונים מתחלפים, כך שכל בוגר מגיע לראש הרשימה בתורו
+  const list = db.grads.filter(g => g.status === 'active').sort((a, b) => a.createdAt - b.createdAt);
+  const week = Math.floor((now() + 3 * 864e5) / (7 * 864e5)); // שבוע שמתחיל ביום ראשון
+  const shift = list.length ? (week * 10) % list.length : 0;
+  const rotated = list.slice(shift).concat(list.slice(0, shift));
+  ok(res, { djs: rotated.map(g => publicGrad(g, false)), week });
 });
 route('GET', '/api/public/dj/:slug', null, async (req, res, p) => {
   const g = db.grads.find(x => x.slug === p.slug && x.status === 'active');
@@ -655,7 +660,10 @@ function serveFile(req, res, file, cache) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('לא נמצא'); }
     const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const headers = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache, 'Accept-Ranges': 'bytes' };
+    const lm = st.mtime.toUTCString();
+    const headers = { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache, 'Accept-Ranges': 'bytes', 'Last-Modified': lm };
+    const ims = req.headers['if-modified-since'];
+    if (ims && !req.headers.range && Math.floor(st.mtimeMs / 1000) <= Math.floor(Date.parse(ims) / 1000)) { res.writeHead(304, headers); return res.end(); }
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (range) {
       let start = range[1] ? Number(range[1]) : st.size - Number(range[2]);
@@ -700,7 +708,7 @@ const server = http.createServer(async (req, res) => {
     for (const [re, page] of PAGES) if (re.test(pathname)) return serveFile(req, res, path.join(PUBLIC_DIR, page), 'no-cache');
     const f = path.normalize(path.join(PUBLIC_DIR, pathname));
     if (!f.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 404, 'לא נמצא');
-    serveFile(req, res, f, pathname === '/sw.js' ? 'no-cache' : 'public, max-age=3600');
+    serveFile(req, res, f, /\.(png|jpg|webp|svg|ico)$/.test(f) ? 'public, max-age=86400' : 'no-cache');
   } catch (e) {
     if (!res.headersSent) fail(res, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, e.code ? e.message : 'שגיאת שרת');
     if (!e.code) console.error(e);
