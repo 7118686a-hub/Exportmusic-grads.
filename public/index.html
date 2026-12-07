@@ -29,6 +29,7 @@
 <div class="row" id="chips" role="group" aria-label="סינון לפי סוג אירוע"></div>
 </div>
 <div class="grid" id="list"><div class="empty">טוען…</div></div>
+<div style="text-align:center;margin-top:22px"><button class="btn ghost hide" type="button" id="more" onclick="showAll=true;draw()">לכל הדיג'יים</button></div>
 </section>
 </main>
 
@@ -55,13 +56,15 @@
 <script src="/common.js"></script>
 <script>
 const TYPES = ['הכל', ...EVENT_TYPES];
-let all = [], cur = 'הכל';
+let all = [], cur = 'הכל', showAll = false;
 function drawChips() {
   $('#chips').innerHTML = TYPES.map(t => `<button type="button" class="chip${t === cur ? ' on' : ''}" aria-pressed="${t === cur}">${esc(t)}</button>`).join('');
-  $$('#chips .chip').forEach((b, i) => b.onclick = () => { cur = TYPES[i]; drawChips(); draw(); });
+  $$('#chips .chip').forEach((b, i) => b.onclick = () => { cur = TYPES[i]; showAll = false; drawChips(); draw(); });
 }
 function draw() {
-  const list = cur === 'הכל' ? all : all.filter(d => d.eventTypes.includes(cur));
+  const full = cur === 'הכל' ? all : all.filter(d => d.eventTypes.includes(cur));
+  const list = showAll ? full : full.slice(0, 10);
+  $('#more').classList.toggle('hide', showAll || full.length <= 10);
   $('#list').innerHTML = list.length ? list.map(d => `
 <article class="card" style="padding:0;overflow:hidden;display:flex;flex-direction:column">
 <div style="background:var(--c2);padding:18px;display:flex;gap:14px;align-items:center">
