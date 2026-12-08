@@ -56,20 +56,22 @@ function navItems() {
   if (ROLE === 'grad') return [['profile', 'פרופיל', 'user'], ['events', 'אירועים', 'cal'], ['media', 'סטים ומדיה', 'play'], ['reviews', 'ביקורות', 'star']];
   if (ROLE === 'supplier') return [['sevents', 'האירועים שלי', 'list'], ['snew', 'אירוע חדש', 'plus']];
   const c = counts();
-  return [['home', 'ראשי', 'home', c.total], ['grads', 'בוגרים', 'users', c.pend], ['events', 'אירועים', 'cal', c.ev], ['suppliers', 'ספקים', 'store'], ['more', 'עוד', 'more', c.rv + c.bk]];
+  return [['home', 'ראשי', 'home', c.total], ['grads', 'בוגרים', 'users', c.pend], ['events', 'אירועים', 'cal', c.ev], ['suppliers', 'ספקים', 'store'], ['more', 'עוד', 'more', c.rv + c.bk + c.od]];
 }
 function counts() {
   const pend = A.grads.filter(g => g.status === 'pending').length, rv = A.reviews.filter(r => r.status === 'pending').length;
   const bk = A.bookings.filter(b => !b.done).length, ev = A.events.filter(e => e.status === 'open' && e.requests.length).length;
-  return { pend, rv, bk, ev, total: pend + rv + bk + ev };
+  const od = (A.orders || []).filter(o => o.status === 'new' || o.status === 'paid').length;
+  return { pend, rv, bk, ev, od, total: pend + rv + bk + ev + od };
 }
-const PARENT = { reviews: 'more', bookings: 'more', join: 'more', signature: 'more' };
+const PARENT = { reviews: 'more', bookings: 'more', join: 'more', signature: 'more', orders: 'more', products: 'more', storeset: 'more' };
 function drawNav() {
   const items = navItems(), cur = ROLE === 'admin' ? (PARENT[TAB] || TAB) : TAB;
   $('#nav').style.gridTemplateColumns = `repeat(${items.length},1fr)`;
   $('#nav').innerHTML = items.map(([k, l, i, n]) => `<button type="button" data-tab="${k}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${svg(i)}${l}${n ? `<span class="dot">${n}</span>` : ''}</button>`).join('');
 }
 $('#nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+addEventListener('hashchange', () => { const t = location.hash.slice(1); if (ROLE && VIEWS[t] && t !== TAB) { if (dlg.open) dlg.close(); TAB = t; draw(); } });
 function go(t) { TAB = t; history.replaceState(null, '', '#' + t); draw(); scrollTo(0, 0); }
 function draw() { drawNav(); Promise.resolve(VIEWS[TAB]()).catch(e => V.innerHTML = `<div class="empty">${esc(e.message)}</div>`); }
 $('#out').onclick = async () => { if (!confirm('לצאת מהפורטל?')) return; await api('POST', '/api/logout', {}); location.replace('/login'); };
@@ -97,14 +99,23 @@ function bindPush() {
 // ---------- אירועים ----------
 const EQUIP = e => e.equipment === 'dj' ? '<span class="badge yellow">הדיג\'יי מביא הגברה</span>' : '<span class="badge gray">יש הגברה במקום</span>';
 const EST = { open: ['פתוח', 'red'], assigned: ['נסגר', ''], cancelled: ['בוטל', 'gray'] };
+function stBadge(e) {
+  if (ROLE === 'grad') {
+    if (e.mine) return e.past ? '<span class="badge gray">בוצע ✓</span>' : '<span class="badge">שלך!</span>';
+    if (e.taken) return '<span class="badge gray">נלקח</span>';
+    if (e.status === 'cancelled') return '<span class="badge gray">בוטל</span>';
+    if (e.past) return '<span class="badge gray">עבר</span>';
+  }
+  return `<span class="badge ${EST[e.status][1]}">${EST[e.status][0]}</span>`;
+}
 function evRow(e, side) {
   return `<button class="item" type="button" data-ev="${e.id}">
-<div class="t ev"><div class="top"><b>${esc(e.venue)}</b><span class="pay">${esc(e.pay)} ₪</span></div>
+<div class="t ev"><div class="evtop"><b>${esc(e.venue)}</b><span class="pay">${esc(e.pay)} ₪</span></div>
 <span>${esc(fmtDate(e.date))} · ${esc(e.time)} · ${esc(e.durationHours)} שעות · ${esc(e.music)}</span>
-<div class="row" style="margin-top:4px"><span class="badge ${EST[e.status][1]}">${EST[e.status][0]}</span>${side || ''}</div></div>${CHEV}</button>`;
+<div class="row" style="margin-top:4px">${stBadge(e)}${e.private && ROLE === 'admin' ? '<span class="badge gray">פרטי</span>' : ''}${side || ''}</div></div>${CHEV}</button>`;
 }
 function evDetails(e) {
-  return `<div class="between" style="margin-bottom:6px"><h2 class="ttl" style="margin:0">${esc(e.venue)}</h2><span class="badge ${EST[e.status][1]}">${EST[e.status][0]}</span></div>
+  return `<div class="between" style="margin-bottom:6px"><h2 class="ttl" style="margin:0">${esc(e.venue)}</h2>${stBadge(e)}</div>
 <div class="pay" style="font-family:'Bebas Neue';font-size:40px">${esc(e.pay)} ₪</div>
 <div class="kv" style="margin:10px 0">
 <b>מתי</b><span>${esc(fmtDate(e.date))} · ${esc(e.time)}</span>
@@ -113,30 +124,60 @@ function evDetails(e) {
 <b>מיקום</b><span><a href="${mapLink(e.address)}" target="_blank" rel="noopener">${esc(e.address)}</a></span>
 <b>הגברה</b><span>${EQUIP(e)}</span>
 ${e.supplierName ? `<b>מפרסם</b><span>${esc(e.supplierName)}</span>` : ''}
+${e.clientName ? `<b>לקוח</b><span>${esc(e.clientName)}</span>` : ''}${e.clientPhone ? `<b>טלפון לקוח</b><span><a href="tel:${esc(e.clientPhone)}">${esc(e.clientPhone)}</a></span>` : ''}
 </div>${e.notes ? `<p style="margin:0 0 12px;color:#ccc;white-space:pre-line">${esc(e.notes)}</p>` : ''}`;
 }
-function eventForm(sup) {
+function eventForm(sup, pre) {
+  pre = pre || {};
+  const grads = ROLE === 'admin' ? A.grads.filter(g => g.status === 'active').sort((a, b) => a.name.localeCompare(b.name, 'he')) : [];
   return `<form class="form" id="evForm">
+${pre.bookingId ? `<input type="hidden" name="bookingId" value="${esc(pre.bookingId)}">` : ''}
+${ROLE === 'admin' ? `<div class="f">למי לשלוח?<div class="seg" id="tg" style="margin:0"><button type="button" class="${pre.direct ? '' : 'on'}" data-v="all">לכל הבוגרים</button><button type="button" class="${pre.direct ? 'on' : ''}" data-v="one">שיבוץ ישיר לבוגר</button></div></div>
+<label class="f ${pre.direct ? '' : 'hide'}" id="tgPick">הבוגר<select name="assignTo"><option value="">בחר בוגר…</option>${grads.map(g => `<option value="${esc(g.id)}" ${pre.gradId === g.id ? 'selected' : ''}>${esc(g.name)}${g.age != null ? ' · ' + g.age : ''}</option>`).join('')}</select></label>
+<div class="two"><label class="f">שם הלקוח (לא חובה)<input name="clientName" value="${esc(pre.clientName || '')}"></label><label class="f">טלפון הלקוח (לא חובה)<input name="clientPhone" inputmode="tel" value="${esc(pre.clientPhone || '')}"></label></div>
+<p class="mini" style="margin:-6px 0 0">פרטי הלקוח מוצגים רק לדיג'יי ששובץ.</p>` : ''}
 ${ROLE === 'admin' ? `<label class="f">ספק<select name="supplierId"><option value="">האקדמיה (בלי ספק)</option>${A.suppliers.filter(s => !s.disabled).map(s => `<option value="${esc(s.id)}">${esc(s.venue)} · ${esc(s.name)}</option>`).join('')}</select></label>` : ''}
-<div class="two"><label class="f">שם המקום<input name="venue" required value="${esc(sup ? sup.venue : '')}"></label>
+<div class="two"><label class="f">שם המקום<input name="venue" required value="${esc(sup ? sup.venue : pre.venue || '')}"></label>
 <label class="f">כתובת<input name="address" required value="${esc(sup ? sup.address : '')}"></label></div>
-<div class="two"><label class="f">תאריך<input type="date" name="date" required min="${new Date().toISOString().slice(0, 10)}"></label>
+<div class="two"><label class="f">תאריך<input type="date" name="date" required min="${new Date().toISOString().slice(0, 10)}" value="${esc(pre.date || '')}"></label>
 <label class="f">שעת התחלה<input type="time" name="time" required></label></div>
 <div class="two"><label class="f">כמה שעות<input type="number" name="durationHours" min="0.5" max="24" step="0.5" required inputmode="decimal"></label>
 <label class="f">תשלום לדיג'יי (₪)<input type="number" name="pay" min="1" required inputmode="numeric"></label></div>
 <label class="f">סוג מוזיקה<input name="music" required placeholder="למשל: מזרחית ומיינסטרים"></label>
 <div class="f">ציוד הגברה<div class="seg" id="eq" style="margin:0"><button type="button" class="on" data-v="venue">יש במקום</button><button type="button" data-v="dj">הדיג'יי מביא</button></div><input type="hidden" name="equipment" value="venue"></div>
-<label class="f">הערות<textarea name="notes" placeholder="קוד לבוש, חניה, איש קשר במקום…"></textarea></label>
-<button class="btn" type="submit">פרסום ושליחה לכל הבוגרים</button>
+<label class="f">הערות<textarea name="notes" placeholder="קוד לבוש, חניה, איש קשר במקום…">${esc(pre.notes || '')}</textarea></label>
+<button class="btn" type="submit" id="evGo">${pre.direct ? 'שיבוץ ושליחת הודעה לבוגר' : 'פרסום ושליחה לכל הבוגרים'}</button>
 </form>`;
 }
 function bindEventForm(url, after) {
   $$('#eq button').forEach(b => b.onclick = () => { $$('#eq button').forEach(x => x.classList.toggle('on', x === b)); $('#evForm').equipment.value = b.dataset.v; });
+  $$('#tg button').forEach(b => b.onclick = () => {
+    $$('#tg button').forEach(x => x.classList.toggle('on', x === b));
+    const one = b.dataset.v === 'one'; $('#tgPick').classList.toggle('hide', !one);
+    if (!one) $('#evForm').assignTo.value = '';
+    $('#evGo').textContent = one ? 'שיבוץ ושליחת הודעה לבוגר' : 'פרסום ושליחה לכל הבוגרים';
+  });
   $('#evForm').onsubmit = async ev => {
     ev.preventDefault();
-    const r = await act(() => api('POST', url, Object.fromEntries(new FormData(ev.target))), 'האירוע פורסם ונשלח לבוגרים');
-    if (r) after();
+    const d = Object.fromEntries(new FormData(ev.target));
+    const one = $('#tg .on') && $('#tg .on').dataset.v === 'one';
+    if (one && !d.assignTo) return toast('בחר בוגר לשיבוץ', 1);
+    if (!one) delete d.assignTo;
+    const r = await act(() => api('POST', url, d), one ? 'שובץ! נשלחה התראה לבוגר' : 'האירוע פורסם ונשלח לבוגרים');
+    if (!r) return;
+    if (r.grad) return assignedMsg(Object.assign({}, d, { venue: d.venue }), r.grad);
+    after();
   };
+}
+// הודעה פרטית בוואטסאפ לבוגר ששובץ, עם כל פרטי האירוע
+function evText(e) {
+  return `היי! שובצת לאירוע דרך Export Music 🎧\n📍 ${e.venue} – ${e.address}\n📅 ${fmtDate(e.date)} בשעה ${e.time}\n⏱ ${e.durationHours} שעות\n🎵 ${e.music}\n💰 ${e.pay} ₪\n🔊 ${e.equipment === 'dj' ? 'צריך להביא ציוד הגברה' : 'יש ציוד הגברה במקום'}${e.clientName ? `\n👤 לקוח: ${e.clientName}${e.clientPhone ? ' ' + e.clientPhone : ''}` : ''}${e.notes ? '\n📝 ' + e.notes : ''}\nכל הפרטים גם בפורטל, בלשונית אירועים.`;
+}
+function assignedMsg(e, g) {
+  sheet(`<div style="display:grid;gap:12px;text-align:center"><h2 class="ttl" style="margin:0">שובץ ✓</h2>
+<p style="margin:0">${esc(g.name)} קיבל התראה בפורטל. אפשר לשלוח לו גם הודעה בוואטסאפ עם כל הפרטים:</p>
+<a class="btn" target="_blank" rel="noopener" href="${waLink(g.phone, evText(e))}">הודעה פרטית בוואטסאפ ל${esc(g.name)}</a>
+<button class="btn ghost" type="button" onclick="closeDlg()">סגירה</button></div>`);
 }
 function seg(key, opts, def) {
   const cur = SUB[key] || def;
@@ -176,20 +217,26 @@ ${g.status === 'active' ? `<div class="acts" style="margin-top:10px"><a class="b
     if (ROLE === 'admin') return VIEWS.aevents();
     V.innerHTML = '<div class="empty">טוען…</div>';
     const { events } = await api('GET', '/api/grad/events');
-    const mine = events.filter(e => e.myRequest === 'approved');
-    const open = events.filter(e => e.status === 'open');
-    const side = e => e.myRequest === 'pending' ? '<span class="badge yellow">ביקשת</span>' : e.myRequest === 'approved' ? '<span class="badge">שלך!</span>' : EQUIP(e);
+    const mine = events.filter(e => e.mine && !e.past);
+    const done = events.filter(e => e.mine && e.past).reverse();
+    const open = events.filter(e => e.status === 'open' && !e.past);
+    const closed = events.filter(e => !e.mine && (e.taken || e.status === 'cancelled' || (e.status === 'open' && e.past))).reverse();
+    const side = e => e.myRequest === 'pending' && e.status === 'open' ? '<span class="badge yellow">ביקשת</span>' : e.status === 'open' && !e.past ? EQUIP(e) : '';
     V.innerHTML = `${await pushBar()}<h1 class="ttl">אירועים</h1>
 ${ME.status !== 'active' ? '<div class="card" style="border-color:#ffd34d;margin-bottom:14px;font-size:15px">אפשר לבקש אירועים אחרי שהאקדמיה תאשר את החשבון.</div>' : ''}
 ${mine.length ? `<div class="sub">האירועים שלי</div><div class="items">${mine.map(e => evRow(e, side(e))).join('')}</div>` : ''}
 <div class="sub">פתוחים</div>
-${open.length ? `<div class="items">${open.map(e => evRow(e, side(e))).join('')}</div>` : '<div class="empty">אין כרגע אירועים פתוחים. תקבל התראה כשיעלה חדש.</div>'}`;
+${open.length ? `<div class="items">${open.map(e => evRow(e, side(e))).join('')}</div>` : '<div class="empty">אין כרגע אירועים פתוחים. תקבל התראה כשיעלה חדש.</div>'}
+${done.length ? `<div class="sub">אירועים שעשיתי</div><div class="items">${done.map(e => evRow(e, '')).join('')}</div>` : ''}
+${closed.length ? `<div class="sub">אירועים שנלקחו</div><div class="items" style="opacity:.75">${closed.map(e => evRow(e, '')).join('')}</div>` : ''}`;
     bindPush();
     $$('[data-ev]').forEach(b => b.onclick = () => {
       const e = events.find(x => x.id === b.dataset.ev);
-      const foot = e.myRequest === 'approved'
-        ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;display:grid;gap:8px"><b>האירוע שלך!</b>${e.supplierPhone ? `<a class="btn white" href="tel:${esc(e.supplierPhone)}">התקשרות לספק</a>` : ''}</div>`
-        : e.status !== 'open' ? `<div class="mini">${e.myRequest === 'rejected' ? 'האירוע נסגר לבוגר אחר' : 'האירוע בוטל'}</div>`
+      const foot = e.mine
+        ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;display:grid;gap:8px"><b>${e.past ? 'ביצעת את האירוע הזה ✓' : 'האירוע שלך!'}</b>${!e.past && e.clientPhone ? `<a class="btn white" href="tel:${esc(e.clientPhone)}">התקשרות ללקוח</a>` : ''}${!e.past && e.supplierPhone ? `<a class="btn white" href="tel:${esc(e.supplierPhone)}">התקשרות לספק</a>` : ''}</div>`
+        : e.taken ? '<div class="card" style="text-align:center">האירוע נלקח ע"י בוגר אחר</div>'
+        : e.status === 'cancelled' ? '<div class="card" style="text-align:center">האירוע בוטל</div>'
+        : e.past ? '<div class="card" style="text-align:center">האירוע כבר עבר</div>'
         : e.myRequest === 'pending' ? `<div class="acts"><span class="badge yellow" style="justify-content:center">הבקשה נשלחה</span><button class="btn ghost" type="button" id="wd">ביטול בקשה</button></div>`
         : `<button class="btn" style="width:100%" type="button" id="rq" ${ME.status !== 'active' ? 'disabled' : ''}>אני רוצה את האירוע</button>`;
       sheet(evDetails(e) + foot + '<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>', el => {
@@ -279,6 +326,7 @@ ${c.total ? `<div class="items">
 ${pend.map(g => `<button class="item" type="button" data-g="${g.id}">${avatar(g.photo, g.name, 44)}<div class="t"><b>${esc(g.name)}</b><span>נרשם לפורטל · מחכה לאישור</span></div><span class="badge yellow">אישור</span></button>`).join('')}
 ${rv.map(r => `<button class="item" type="button" onclick="go('reviews')"><div class="t"><b>ביקורת על ${esc(r.gradName || '')}</b><span>${esc(r.name)} · ${stars(r.rating)}</span></div><span class="badge yellow">ביקורת</span></button>`).join('')}
 ${evs.map(e => `<button class="item" type="button" data-e="${e.id}"><div class="t"><b>${esc(e.venue)} · ${esc(fmtDate(e.date))}</b><span>${e.requests.length} בוגרים ביקשו · צריך לשבץ</span></div><span class="badge red">שיבוץ</span></button>`).join('')}
+${(A.orders || []).filter(o => o.status === 'new' || o.status === 'paid').map(o => `<button class="item" type="button" onclick="go('orders')"><div class="t"><b>הזמנה #${o.no} · ${esc(o.name)}</b><span>${o.total} ₪ · ${o.delivery === 'ship' ? 'משלוח' : 'איסוף'}</span></div><span class="badge ${o.status === 'paid' ? '' : 'red'}">${o.status === 'paid' ? 'לשלוח' : 'חנות'}</span></button>`).join('')}
 ${bk.map(k => `<button class="item" type="button" onclick="go('bookings')"><div class="t"><b>${esc(k.name)} רוצה דיג'יי</b><span>${esc(k.eventType || '')}${k.gradName ? ' · ' + esc(k.gradName) : ''}</span></div><span class="badge">הזמנה</span></button>`).join('')}
 </div>` : '<div class="empty">הכול מטופל ✓</div>'}`;
     bindPush();
@@ -314,11 +362,7 @@ ${seg('ev', [['open', 'פתוחים'], ['assigned', 'שובצו'], ['cancelled',
 ${list.length ? `<div class="items">${list.map(e => evRow(e, e.assigned ? `<span class="mini">${esc(e.assigned.name)}</span>` : e.status === 'open' ? `<span class="badge ${e.requests.length ? 'yellow' : 'gray'}">${e.requests.length} בקשות</span>` : '')).join('')}</div>` : '<div class="empty">אין אירועים כאן</div>'}`;
     bindSeg();
     $$('[data-ev]').forEach(b => b.onclick = () => adminEventSheet(A.events.find(x => x.id === b.dataset.ev)));
-    $('#newE').onclick = () => sheet(`<h2 class="ttl" style="margin:0 0 10px">אירוע חדש</h2>${eventForm(null)}<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">ביטול</button>`, el => {
-      const sel = $('[name=supplierId]', el);
-      sel.onchange = () => { const s = A.suppliers.find(x => x.id === sel.value); if (s) { $('[name=venue]', el).value = s.venue; $('[name=address]', el).value = s.address; } };
-      bindEventForm('/api/admin/events', closeDlg);
-    });
+    $('#newE').onclick = () => newEventSheet({});
   },
   suppliers() {
     V.innerHTML = `<div class="between"><h1 class="ttl">ספקים</h1><button class="btn sm" type="button" id="addS">+ חיבור ספק</button></div>
@@ -345,6 +389,9 @@ ${A.suppliers.length ? `<div class="items">${A.suppliers.map(s => `<button class
     V.innerHTML = `<h1 class="ttl">עוד</h1><div class="items">
 <button class="item" type="button" onclick="go('reviews')"><div class="t"><b>ביקורות</b><span>אישור ומחיקה</span></div>${c.rv ? `<span class="badge yellow">${c.rv}</span>` : ''}${CHEV}</button>
 <button class="item" type="button" onclick="go('bookings')"><div class="t"><b>בקשות הזמנה מהאתר</b><span>אנשים שרוצים דיג'יי</span></div>${c.bk ? `<span class="badge red">${c.bk}</span>` : ''}${CHEV}</button>
+<button class="item" type="button" onclick="go('orders')"><div class="t"><b>חנות – הזמנות</b><span>הזמנות שנכנסו מהחנות</span></div>${c.od ? `<span class="badge red">${c.od}</span>` : ''}${CHEV}</button>
+<button class="item" type="button" onclick="go('products')"><div class="t"><b>חנות – מוצרים</b><span>${A.products.length} מוצרים</span></div>${CHEV}</button>
+<button class="item" type="button" onclick="go('storeset')"><div class="t"><b>חנות – הגדרות</b><span>${A.store.open ? 'החנות פתוחה' : 'החנות סגורה (בקרוב)'} · סליקה ומשלוח</span></div>${CHEV}</button>
 <button class="item" type="button" onclick="go('join')"><div class="t"><b>קישור הרשמה לבוגרים</b><span>שולחים לכולם, אתה מאשר</span></div>${CHEV}</button>
 <button class="item" type="button" onclick="go('signature')"><div class="t"><b>חתימת מנהל האקדמיה</b><span>${A.signature ? 'מופיעה על כל התעודות' : 'עוד לא הוגדרה'}</span></div>${CHEV}</button>
 <a class="item" href="/" target="_blank" style="text-decoration:none"><div class="t"><b>האתר הציבורי</b><span>איך הלקוחות רואים את הבוגרים</span></div>${CHEV}</a>
@@ -386,6 +433,56 @@ ${A.signature ? '<button class="btn danger" type="button" id="rm" style="width:1
     $('#sigFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; act(async () => api('POST', '/api/admin/signature', undefined, await shrinkImage(f, 900)), 'החתימה נשמרה'); };
     if ($('#rm')) $('#rm').onclick = () => confirm('להסיר את החתימה?') && act(() => api('DELETE', '/api/admin/signature'), 'הוסרה');
   },
+  orders() {
+    const f = SUB.od || 'open';
+    const OS = { new: ['חדשה – ממתינה לתשלום', 'red'], paid: ['שולמה – להכין', 'yellow'], ready: ['מוכנה לאיסוף', ''], shipped: ['נשלחה', ''], done: ['הושלמה', 'gray'], cancelled: ['בוטלה', 'gray'] };
+    const list = (A.orders || []).filter(o => f === 'open' ? ['new', 'paid', 'ready', 'shipped'].includes(o.status) : f === 'done' ? o.status === 'done' : o.status === 'cancelled');
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">הזמנות מהחנות</h1>
+${seg('od', [['open', 'פתוחות'], ['done', 'הושלמו'], ['cancelled', 'בוטלו']], 'open')}
+${list.length ? `<div class="items">${list.map(o => `<button class="item" type="button" data-o="${o.id}"><div class="t"><b>#${o.no} · ${esc(o.name)}</b><span>${o.total} ₪ · ${o.delivery === 'ship' ? 'משלוח ל' + esc(o.city) : 'איסוף'} · ${new Date(o.createdAt).toLocaleDateString('he-IL')}</span></div><span class="badge ${OS[o.status][1]}">${OS[o.status][0]}</span>${CHEV}</button>`).join('')}</div>` : '<div class="empty">אין הזמנות כאן</div>'}`;
+    bindSeg();
+    $$('[data-o]').forEach(b => b.onclick = () => {
+      const o = A.orders.find(x => x.id === b.dataset.o);
+      const next = o.delivery === 'ship' ? [['paid', 'סימון: שולמה'], ['shipped', 'סימון: נשלחה'], ['done', 'סימון: הושלמה']] : [['paid', 'סימון: שולמה'], ['ready', 'סימון: מוכנה לאיסוף'], ['done', 'סימון: נאספה']];
+      const msg = o.status === 'ready' || o.delivery === 'pickup' ? `היי ${o.name}, ההזמנה שלך #${o.no} מ-Export Music מוכנה לאיסוף בבן יהודה 34 🎧` : `היי ${o.name}, ההזמנה שלך #${o.no} מ-Export Music יצאה למשלוח 🎧`;
+      sheet(`<div class="between"><h2 class="ttl" style="margin:0">הזמנה #${o.no}</h2><span class="badge ${OS[o.status][1]}">${OS[o.status][0]}</span></div>
+<div class="kv" style="margin:12px 0"><b>לקוח</b><span>${esc(o.name)}</span><b>טלפון</b><span><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></span>${o.email ? `<b>אימייל</b><span>${esc(o.email)}</span>` : ''}
+<b>קבלה</b><span>${o.delivery === 'ship' ? 'משלוח: ' + esc(o.address) + ', ' + esc(o.city) : 'איסוף מהאקדמיה'}</span>${o.notes ? `<b>הערות</b><span style="white-space:pre-line">${esc(o.notes)}</span>` : ''}
+<b>תאריך</b><span>${new Date(o.createdAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
+<div class="items">${o.items.map(i => `<div class="item" style="cursor:default"><div class="t"><b>${esc(i.name)}</b><span>${i.qty} × ${i.price} ₪</span></div><b>${i.qty * i.price} ₪</b></div>`).join('')}
+<div class="item" style="cursor:default"><div class="t"><span>משלוח</span></div><span>${o.ship ? o.ship + ' ₪' : 'חינם'}</span></div>
+<div class="item" style="cursor:default"><div class="t"><b>סה"כ</b></div><b style="font-size:20px">${o.total} ₪</b></div></div>
+<div class="acts" style="margin-top:14px">${next.filter(([st]) => st !== o.status).map(([st, l]) => `<button class="btn ${st === 'done' ? 'ghost' : ''}" type="button" data-st="${st}">${l}</button>`).join('')}
+<a class="btn ghost" target="_blank" rel="noopener" href="${waLink(o.phone, msg)}">וואטסאפ ללקוח</a>
+${o.status !== 'cancelled' ? '<button class="btn danger" type="button" data-st="cancelled">ביטול הזמנה</button>' : '<button class="btn ghost" type="button" data-st="new">שחזור הזמנה</button>'}</div>
+<p class="mini" style="margin:10px 0 0">ביטול מחזיר את הכמויות למלאי.</p>
+<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => {
+        $$('[data-st]', el).forEach(x => x.onclick = async () => { if (x.dataset.st === 'cancelled' && !confirm('לבטל את ההזמנה?')) return; closeDlg(); await act(() => api('POST', `/api/admin/orders/${o.id}/status`, { status: x.dataset.st }), 'עודכן'); });
+      });
+    });
+  },
+  products() {
+    V.innerHTML = `${back('more', 'עוד')}<div class="between"><h1 class="ttl">מוצרים</h1><div class="row"><a class="btn ghost sm" href="/store" target="_blank">לחנות</a><button class="btn sm" type="button" id="addP">+ מוצר</button></div></div>
+${A.products.length ? `<div class="items">${A.products.map(p => `<button class="item" type="button" data-p="${p.id}">${p.images[0] ? `<img src="${esc(p.images[0])}" alt="" style="width:52px;height:52px;border-radius:10px;object-fit:contain;background:#fff;flex:none">` : '<div style="width:52px;height:52px;border-radius:10px;background:#222;flex:none"></div>'}
+<div class="t"><b>${esc(p.name)}</b><span>${p.price} ₪ · ${esc(p.cat)} · מלאי ${p.stock}</span></div>${!p.active ? '<span class="badge gray">מוסתר</span>' : p.stock <= 0 ? '<span class="badge gray">אזל</span>' : ''}${CHEV}</button>`).join('')}</div>` : '<div class="empty">עוד אין מוצרים. לחץ "+ מוצר"</div>'}`;
+    $('#addP').onclick = () => productForm(null);
+    $$('[data-p]').forEach(b => b.onclick = () => productForm(A.products.find(x => x.id === b.dataset.p)));
+  },
+  storeset() {
+    const t = A.store;
+    V.innerHTML = `${back('more', 'עוד')}<h1 class="ttl">הגדרות החנות</h1>
+<form class="form" id="ss">
+<div class="card between" style="padding:14px"><div><b>החנות פתוחה ללקוחות</b><div class="mini">כשסגורה, מופיע "החנות נפתחת בקרוב". אתה עדיין רואה אותה כמנהל.</div></div><input type="checkbox" name="open" ${t.open ? 'checked' : ''} style="width:28px;height:28px;flex:none" aria-label="החנות פתוחה"></div>
+<label class="f">קישור הסליקה שלך<input name="payLink" type="url" inputmode="url" value="${esc(t.payLink || '')}" placeholder="https://…" style="direction:ltr;text-align:left"></label>
+<p class="mini" style="margin:-6px 0 0;line-height:1.6">אחרי ההזמנה הלקוח רואה כפתור "לתשלום מאובטח" שמוביל לקישור הזה, עם הסכום ומספר ההזמנה להזנה.</p>
+<div class="two"><label class="f">מחיר משלוח (₪)<input name="shipPrice" type="number" min="0" inputmode="decimal" value="${esc(t.shipPrice)}"></label>
+<label class="f">משלוח חינם מעל (₪, 0 = אף פעם)<input name="freeShipFrom" type="number" min="0" inputmode="decimal" value="${esc(t.freeShipFrom || 0)}"></label></div>
+<label class="f">הודעת איסוף<textarea name="pickupNote" style="min-height:70px">${esc(t.pickupNote)}</textarea></label>
+<button class="btn" type="submit">שמירה</button>
+<a class="btn ghost" href="/store" target="_blank">צפייה בחנות</a>
+</form>`;
+    $('#ss').onsubmit = e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.open = !!d.open; act(() => api('PUT', '/api/admin/store', d), 'נשמר'); };
+  },
   areviews() {
     const f = SUB.rv || 'pending';
     const list = A.reviews.filter(r => r.status === (f === 'pending' ? 'pending' : 'approved'));
@@ -409,15 +506,53 @@ ${seg('bk', [['new', `חדשות (${A.bookings.filter(k => !k.done).length})`], 
 <div class="between"><b style="font-size:17px">${esc(k.name)}</b><span class="mini">${new Date(k.createdAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
 <span class="mini">${esc(k.eventType || 'אירוע')}${k.date ? ' · ' + esc(fmtDate(k.date)) : ''}${k.gradName ? ' · ביקש את ' + esc(k.gradName) : ''}</span>
 ${k.notes ? `<p style="margin:0;white-space:pre-line">${esc(k.notes)}</p>` : ''}
+${!k.done ? `<button class="btn sm" type="button" data-mk="${k.id}" style="width:100%">יצירת אירוע ושיבוץ לבוגר</button>` : ''}
 <div class="acts"><a class="btn sm" href="tel:${esc(k.phone)}">התקשרות</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(k.phone, 'היי ' + k.name + ', כאן Export Music לגבי הזמנת הדיג\'יי 🎧')}">וואטסאפ</a>
 <button class="btn ghost sm" type="button" data-done="${k.id}" data-v="${k.done ? '' : '1'}">${k.done ? 'החזרה לחדשות' : 'סימון כטופל'}</button><button class="btn danger sm" type="button" data-rm="${k.id}">מחיקה</button></div></div>`).join('') : '<div class="empty">אין בקשות כאן</div>'}</div>`;
     bindSeg();
     $$('[data-done]').forEach(b => b.onclick = () => act(() => api('POST', `/api/admin/bookings/${b.dataset.done}/done`, { done: !!b.dataset.v })));
+    $$('[data-mk]').forEach(b => b.onclick = () => {
+      const k = A.bookings.find(x => x.id === b.dataset.mk);
+      newEventSheet({ direct: true, bookingId: k.id, clientName: k.name, clientPhone: k.phone, date: k.date && k.date >= new Date().toISOString().slice(0, 10) ? k.date : '', gradId: k.gradId || '', notes: [k.eventType, k.notes].filter(Boolean).join(' · '), venue: k.eventType || '' });
+    });
     $$('[data-rm]').forEach(b => b.onclick = () => confirm('למחוק?') && act(() => api('DELETE', `/api/admin/bookings/${b.dataset.rm}`), 'נמחק'));
   }
 };
 
 // ---------- חלונות מנהל ----------
+function productForm(p) {
+  sheet(`<form class="form" id="pfm"><h2 class="ttl" style="margin:0">${p ? 'עריכת מוצר' : 'מוצר חדש'}</h2>
+<label class="f">שם המוצר<input name="name" required maxlength="100" value="${esc(p ? p.name : '')}" placeholder="למשל: Pioneer DDJ-FLX4"></label>
+<div class="two"><label class="f">מותג<input name="brand" maxlength="40" value="${esc(p ? p.brand : '')}"></label>
+<label class="f">קטגוריה<select name="cat">${A.cats.map(c => `<option ${p && p.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
+<div class="two"><label class="f">מחיר (₪)<input name="price" type="number" min="1" step="0.01" required inputmode="decimal" value="${esc(p ? p.price : '')}"></label>
+<label class="f">מחיר לפני הנחה (לא חובה)<input name="oldPrice" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p && p.oldPrice ? p.oldPrice : '')}"></label></div>
+<label class="f">כמות במלאי<input name="stock" type="number" min="0" required inputmode="numeric" value="${esc(p ? p.stock : 1)}"></label>
+<label class="f">תיאור<textarea name="desc" maxlength="2000" placeholder="מה כלול, למי מתאים, אחריות">${esc(p ? p.desc : '')}</textarea></label>
+<label class="row" style="font-size:15px"><input type="checkbox" name="active" ${!p || p.active ? 'checked' : ''} style="width:22px;height:22px"> מוצג בחנות</label>
+${p ? `<div class="f">תמונות (הראשונה היא התמונה הראשית)<div class="media">${p.images.map((src, i) => `<div class="m" style="background:#fff"><img src="${esc(src)}" alt="" style="object-fit:contain"><div class="row" style="position:absolute;bottom:6px;right:6px">${i ? `<button class="btn white sm" type="button" data-cv="${i}">ראשית</button>` : ''}<button class="btn danger sm" type="button" data-ri="${i}" aria-label="מחיקת תמונה">✕</button></div></div>`).join('')}</div>
+<label class="btn ghost">הוספת תמונות<input type="file" accept="image/*" multiple id="pimg" class="hide"></label></div>` : '<p class="mini" style="margin:0">אחרי השמירה תוכל להוסיף תמונות.</p>'}
+<div class="acts"><button class="btn" type="submit">${p ? 'שמירה' : 'יצירה והוספת תמונות'}</button><button class="btn ghost" type="button" onclick="closeDlg()">סגירה</button></div>
+${p ? '<button class="btn danger" type="button" id="delP" style="width:100%">מחיקת המוצר</button>' : ''}</form>`, el => {
+    const reopen = async id => { A = await api('GET', '/api/admin/overview'); draw(); productForm(A.products.find(x => x.id === id)); };
+    $('#pfm', el).onsubmit = async e => {
+      e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); d.active = !!d.active;
+      try {
+        if (p) { await api('PUT', '/api/admin/products/' + p.id, d); toast('נשמר'); await reopen(p.id); }
+        else { const r = await api('POST', '/api/admin/products', d); toast('המוצר נוצר. עכשיו הוסף תמונות'); await reopen(r.id); }
+      } catch (er) { toast(er.message, 1); }
+    };
+    if (!p) return;
+    $('#pimg', el).onchange = async e => {
+      const files = [...e.target.files];
+      for (let i = 0; i < files.length; i++) { toast(`מעלה ${i + 1} מתוך ${files.length}…`); try { await api('POST', `/api/admin/products/${p.id}/image`, undefined, await shrinkImage(files[i], 1400)); } catch (er) { toast(er.message, 1); break; } }
+      reopen(p.id);
+    };
+    $$('[data-ri]', el).forEach(b => b.onclick = async () => { await api('DELETE', `/api/admin/products/${p.id}/image/${b.dataset.ri}`); reopen(p.id); });
+    $$('[data-cv]', el).forEach(b => b.onclick = async () => { await api('POST', `/api/admin/products/${p.id}/cover/${b.dataset.cv}`, {}); reopen(p.id); });
+    $('#delP', el).onclick = async () => { if (!confirm('למחוק את המוצר לגמרי?')) return; closeDlg(); await act(() => api('DELETE', '/api/admin/products/' + p.id), 'נמחק'); };
+  });
+}
 function gradSheet(g) {
   sheet(`<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${avatar(g.photo, g.name, 72)}<div style="min-width:0"><h2 class="ttl" style="margin:0;font-size:36px">${esc(g.name)}</h2><span class="badge ${STATUS[g.status][1]}">${STATUS[g.status][0]}</span></div></div>
 <div class="kv" style="margin-bottom:14px"><b>טלפון</b><span><a href="tel:${esc(g.phone)}">${esc(g.phone)}</a></span><b>מסלול</b><span>${esc(g.track || '—')}</span><b>סיים</b><span>${g.gradDate ? esc(g.gradDate.split('-').reverse().join('/')) : esc(g.gradYear || '—')}</span><b>גיל</b><span>${g.age != null ? g.age : '—'}</span><b>תעודה</b><span>${esc(g.certNo || '—')}</span><b>תוכן</b><span>${g.sets.length} סטים · ${g.media.length} מדיה · ${g.reviews.count} ביקורות${g.reviews.avg ? ` (${g.reviews.avg}★)` : ''}</span></div>
@@ -437,7 +572,7 @@ ${g.status !== 'blocked' ? '<button class="btn danger" type="button" data-st="bl
 }
 function adminEventSheet(e) {
   sheet(evDetails(e) + `
-${e.assigned ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;margin-bottom:12px"><b>שובץ: ${esc(e.assigned.name)}</b> · <a href="tel:${esc(e.assigned.phone)}">${esc(e.assigned.phone)}</a></div>` : ''}
+${e.assigned ? `<div class="card" style="background:#0f2a12;border-color:#2c6b33;margin-bottom:12px;display:grid;gap:8px"><span><b>שובץ: ${esc(e.assigned.name)}</b> · <a href="tel:${esc(e.assigned.phone)}">${esc(e.assigned.phone)}</a></span><a class="btn white sm" target="_blank" rel="noopener" href="${waLink(e.assigned.phone, evText(e))}">הודעה פרטית בוואטסאפ עם הפרטים</a></div>` : ''}
 ${e.status !== 'cancelled' ? `<div class="sub" style="margin-top:4px">בקשות (${e.requests.length})</div>${e.requests.length ? `<div class="items">${e.requests.map(r => `<div class="item" style="cursor:default"><div class="t"><b>${esc(r.name)}</b><span>${r.age != null ? 'גיל ' + r.age + ' · ' : ''}${r.reviews.avg ? r.reviews.avg + '★ · ' : ''}<a href="/dj/${esc(r.slug)}" target="_blank">פרופיל</a></span></div>${e.assigned && e.assigned.id === r.gradId ? '<span class="badge">משובץ</span>' : `<button class="btn sm" type="button" data-as="${r.gradId}">שיבוץ</button>`}</div>`).join('')}</div>` : '<div class="empty">עוד אין בקשות</div>'}` : ''}
 <div class="acts" style="margin-top:14px">${e.status !== 'open' ? '<button class="btn ghost" type="button" id="ro">פתיחה מחדש</button>' : ''}${e.status !== 'cancelled' ? '<button class="btn danger" type="button" id="cx">ביטול אירוע</button>' : '<button class="btn danger" type="button" id="rm">מחיקה</button>'}</div>
 <button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">סגירה</button>`, el => {
@@ -445,6 +580,13 @@ ${e.status !== 'cancelled' ? `<div class="sub" style="margin-top:4px">בקשות
     if ($('#ro', el)) $('#ro', el).onclick = async () => { closeDlg(); await act(() => api('POST', `/api/admin/events/${e.id}/status`, { status: 'open' }), 'נפתח מחדש'); };
     if ($('#cx', el)) $('#cx', el).onclick = async () => { if (!confirm('לבטל את האירוע?')) return; closeDlg(); await act(() => api('POST', `/api/admin/events/${e.id}/status`, { status: 'cancelled' }), 'בוטל'); };
     if ($('#rm', el)) $('#rm', el).onclick = async () => { if (!confirm('למחוק לגמרי?')) return; closeDlg(); await act(() => api('DELETE', `/api/admin/events/${e.id}`), 'נמחק'); };
+  });
+}
+function newEventSheet(pre) {
+  sheet(`<h2 class="ttl" style="margin:0 0 10px">${pre.bookingId ? 'אירוע מבקשת לקוח' : 'אירוע חדש'}</h2>${eventForm(null, pre)}<button class="btn ghost" type="button" onclick="closeDlg()" style="width:100%;margin-top:10px">ביטול</button>`, el => {
+    const sel = $('[name=supplierId]', el);
+    sel.onchange = () => { const s = A.suppliers.find(x => x.id === sel.value); if (s) { $('[name=venue]', el).value = s.venue; $('[name=address]', el).value = s.address; } };
+    bindEventForm('/api/admin/events', closeDlg);
   });
 }
 function linkSheet(name, phone, link, msg) {

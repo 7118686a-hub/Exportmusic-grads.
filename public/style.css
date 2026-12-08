@@ -94,7 +94,8 @@ dialog.sheet{margin:auto auto 0;width:100%;max-width:640px;border-radius:22px 22
 .acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .acts .btn{width:100%}
 .ev{display:grid;gap:4px;text-align:right}
-.ev .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ev .evtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .ev .pay{font-family:'Bebas Neue',sans-serif;font-size:26px;line-height:1}
 .mini{font-size:13px;color:var(--mut)}
 .sigpad{width:100%;height:180px;background:#fff;border-radius:14px;touch-action:none;display:block}
+.phone-in{display:flex;direction:ltr;border:1px solid #3a3a3a;border-radius:12px;background:#0f0f0f;overflow:hidden}.phone-in span{display:flex;align-items:center;padding:0 12px;background:#1c1c1c;color:#ddd;font-weight:700;border-right:1px solid #3a3a3a}.phone-in input{border:0;border-radius:0;direction:ltr;text-align:left}.phone-in:focus-within{outline:2px solid var(--red)}

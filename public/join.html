@@ -25,7 +25,7 @@ api('GET', '/api/join/info?' + (code ? 'code=' + encodeURIComponent(code) : 't='
 <p class="muted" style="line-height:1.6">פרופיל אישי באתר, תעודה מאומתת עם QR, ביקורות ואירועים מבעלי ברים ומועדונים. אחרי ההרשמה האקדמיה תאשר אותך.</p>
 <form class="form" id="f" style="margin-top:18px">
 <label class="f">שם מלא (כפי שיופיע בפרופיל)<input name="name" required maxlength="60" autocomplete="name"></label>
-<label class="f">טלפון<input name="phone" required inputmode="tel" autocomplete="tel"></label>
+<label class="f">טלפון נייד<div class="phone-in"><span aria-hidden="true">+972</span><input name="phone" required inputmode="tel" autocomplete="tel-national" placeholder="50-123-4567" aria-label="טלפון נייד, אחרי הקידומת 972+" pattern="[0-9\- ]{8,12}"></div></label>
 <div class="two">
 <label class="f">מסלול<select name="track" required><option>מסלול פרטי</option><option>מסלול קבוצתי</option><option>קבוצת נשים</option></select></label>
 </div>
@@ -39,7 +39,8 @@ api('GET', '/api/join/info?' + (code ? 'code=' + encodeURIComponent(code) : 't='
 </form>`;
     $('#f').onsubmit = async e => {
       e.preventDefault();
-      try { await api('POST', '/api/join/grad', Object.assign({ code }, Object.fromEntries(new FormData(e.target)))); location.replace('/app'); }
+      const d = Object.fromEntries(new FormData(e.target)); d.phone = '+972' + d.phone.replace(/\D/g, '').replace(/^0+/, '');
+      try { await api('POST', '/api/join/grad', Object.assign({ code }, d)); location.replace('/app'); }
       catch (er) { toast(er.message, 1); }
     };
   } else {
