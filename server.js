@@ -20,7 +20,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // ---------- מאגר נתונים (קובץ JSON על הדיסק) ----------
 let db = {
-  grads: [], suppliers: [], events: [], reviews: [], bookings: [],
+  grads: [], suppliers: [], events: [], reviews: [], bookings: [], products: [], orders: [],
   sessions: {}, invites: {}, pushSubs: [], vapid: null,
   settings: { joinCode: rid(10) }
 };
@@ -28,15 +28,22 @@ if (fs.existsSync(DB_FILE)) {
   try { db = Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); }
   catch (e) { console.error('db.json פגום – לא נטען', e); process.exit(1); }
 }
+if (!db.products) db.products = [];
+if (!db.orders) db.orders = [];
+if (!db.settings.store) db.settings.store = { open: false, payLink: '', shipPrice: 35, freeShipFrom: 0, pickupNote: 'איסוף מהאקדמיה: בן יהודה 34, מגדל העיר, ירושלים. א׳–ה׳ 09:00–21:00' };
 let saveTimer = null;
+function flush() {
+  clearTimeout(saveTimer); saveTimer = null;
+  const tmp = DB_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db));
+  fs.renameSync(tmp, DB_FILE);
+}
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const tmp = DB_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db));
-    fs.renameSync(tmp, DB_FILE);
-  }, 200);
+  saveTimer = setTimeout(flush, 200);
 }
+// שמירה לפני כיבוי (עדכון גרסה ב-Render) כדי שלא יאבד שום שינוי
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { try { if (saveTimer) flush(); } finally { process.exit(0); } });
 function rid(n = 12) {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
   const b = crypto.randomBytes(n); let s = '';
@@ -152,7 +159,11 @@ async function json(req) {
 }
 const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
 const arr = (v, max = 12) => (Array.isArray(v) ? v : []).map(x => str(x, 40)).filter(Boolean).slice(0, max);
-const phoneNorm = p => String(p || '').replace(/[^\d]/g, '');
+const phoneNorm = p => {
+  let d = String(p || '').replace(/[^\d]/g, '');
+  if (d.startsWith('972')) d = '0' + d.slice(3).replace(/^0+/, '');
+  return d;
+};
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T12:00:00Z'));
 function ageOf(bd) {
   if (!isDate(bd || '')) return null;
@@ -256,13 +267,15 @@ function eventView(e, forRole, gid) {
   const o = {
     id: e.id, venue: e.venue, address: e.address, date: e.date, time: e.time, durationHours: e.durationHours,
     music: e.music, pay: e.pay, equipment: e.equipment, notes: e.notes, status: e.status, createdAt: e.createdAt,
-    supplierName: sup ? sup.name : 'האקדמיה'
+    supplierName: sup ? sup.name : 'האקדמיה', private: !!e.private, past: e.date < new Date().toISOString().slice(0, 10)
   };
   const assigned = e.assignedGradId && db.grads.find(g => g.id === e.assignedGradId);
   if (forRole === 'grad') {
     const r = e.requests.find(x => x.gradId === gid);
     o.myRequest = r ? (e.assignedGradId === gid ? 'approved' : e.assignedGradId ? 'rejected' : 'pending') : null;
     if (e.assignedGradId === gid && sup) { o.supplierPhone = sup.phone; }
+    if (e.assignedGradId === gid) { o.mine = true; if (e.clientName) o.clientName = e.clientName; if (e.clientPhone) o.clientPhone = e.clientPhone; }
+    o.taken = e.status === 'assigned' && e.assignedGradId !== gid;
     o.requestCount = e.requests.length;
   }
   if (forRole === 'supplier') {
@@ -270,7 +283,7 @@ function eventView(e, forRole, gid) {
     o.assigned = assigned ? { name: assigned.name, phone: assigned.phone, slug: assigned.slug } : null;
   }
   if (forRole === 'admin') {
-    o.supplierId = e.supplierId;
+    o.supplierId = e.supplierId; o.clientName = e.clientName || ''; o.clientPhone = e.clientPhone || '';
     o.assigned = assigned ? { id: assigned.id, name: assigned.name, phone: assigned.phone } : null;
     o.requests = e.requests.map(r => {
       const g = db.grads.find(x => x.id === r.gradId);
@@ -478,9 +491,8 @@ route('DELETE', '/api/grad/sets/:id', 'grad', async (req, res, p, q, s) => {
   const g = db.grads.find(x => x.id === s.id); g.sets = g.sets.filter(x => x.id !== p.id); save(); ok(res, { me: gradSelf(g) });
 });
 route('GET', '/api/grad/events', 'grad', async (req, res, p, q, s) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const list = db.events.filter(e => e.date >= today || e.assignedGradId === s.id || e.requests.some(r => r.gradId === s.id))
-    .filter(e => e.status === 'open' || e.assignedGradId === s.id || e.requests.some(r => r.gradId === s.id))
+  const since = new Date(now() - 60 * 864e5).toISOString().slice(0, 10);
+  const list = db.events.filter(e => e.assignedGradId === s.id || (!e.private && (e.date >= since || e.requests.some(r => r.gradId === s.id))))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   ok(res, { events: list.map(e => eventView(e, 'grad', s.id)) });
 });
@@ -531,6 +543,9 @@ route('GET', '/api/admin/overview', 'admin', async (req, res) => {
     suppliers: db.suppliers.map(s => ({ id: s.id, name: s.name, venue: s.venue, phone: s.phone, address: s.address, active: !!s.passHash, disabled: !!s.disabled })),
     events: db.events.slice().sort((a, b) => b.createdAt - a.createdAt).map(e => eventView(e, 'admin')),
     reviews: db.reviews.slice().sort((a, b) => b.createdAt - a.createdAt).map(r => Object.assign({}, r, { gradName: (db.grads.find(g => g.id === r.gradId) || {}).name })),
+    products: db.products.map(x => Object.assign(productPublic(x), { active: x.active, files: x.images || [] })),
+    orders: db.orders.slice().sort((a, b) => b.createdAt - a.createdAt),
+    store: db.settings.store, cats: CATS,
     bookings: db.bookings.slice().sort((a, b) => b.createdAt - a.createdAt).map(k => Object.assign({}, k, { gradName: k.gradId ? (db.grads.find(g => g.id === k.gradId) || {}).name : null }))
   });
 });
@@ -624,8 +639,19 @@ route('POST', '/api/admin/suppliers/:id/disable', 'admin', async (req, res, p) =
 route('POST', '/api/admin/events', 'admin', async (req, res) => {
   const b = await json(req);
   const sup = b.supplierId ? db.suppliers.find(x => x.id === b.supplierId) : null;
-  const e = Object.assign({ id: rid(), supplierId: sup ? sup.id : null, status: 'open', requests: [], assignedGradId: null, createdAt: now() }, readEvent(b));
-  publishEvent(e); ok(res);
+  const e = Object.assign({ id: rid(), supplierId: sup ? sup.id : null, status: 'open', requests: [], assignedGradId: null, createdAt: now(),
+    clientName: str(b.clientName, 60), clientPhone: phoneNorm(b.clientPhone) }, readEvent(b));
+  if (b.bookingId) { const k = db.bookings.find(x => x.id === b.bookingId); if (k) { k.done = true; e.bookingId = k.id; } }
+  if (b.assignTo) {
+    // שיבוץ ישיר לבוגר אחד – האירוע פרטי ולא נשלח לשאר הבוגרים
+    const g = db.grads.find(x => x.id === b.assignTo && x.status === 'active');
+    if (!g) return fail(res, 404, 'הבוגר לא נמצא');
+    Object.assign(e, { private: true, status: 'assigned', assignedGradId: g.id, requests: [{ gradId: g.id, note: 'שובץ ישירות ע"י המנהל', at: now() }] });
+    db.events.push(e); save();
+    notify('grad', g.id, { title: 'שובצת לאירוע! 🎧', body: `${e.venue} · ${fmtDate(e.date)} ${e.time} · ${e.pay} ₪`, url: '/app#events' });
+    return ok(res, { id: e.id, grad: { name: g.name, phone: g.phone } });
+  }
+  publishEvent(e); ok(res, { id: e.id });
 });
 route('POST', '/api/admin/events/:id/assign', 'admin', async (req, res, p) => {
   const b = await json(req); const e = db.events.find(x => x.id === p.id);
@@ -657,6 +683,112 @@ route('POST', '/api/admin/bookings/:id/done', 'admin', async (req, res, p) => {
   const b = await json(req); const k = db.bookings.find(x => x.id === p.id); if (k) { k.done = !!b.done; save(); } ok(res);
 });
 route('DELETE', '/api/admin/bookings/:id', 'admin', async (req, res, p) => { db.bookings = db.bookings.filter(x => x.id !== p.id); save(); ok(res); });
+
+
+// ---------- חנות ----------
+const CATS = ['קונטרולרים', 'אוזניות', 'רמקולים', 'מיקסרים', 'אביזרים', 'כבלים', 'אחר'];
+const money = n => Math.max(0, Math.round(Number(n) * 100) / 100 || 0);
+function productPublic(x) {
+  return { id: x.id, name: x.name, cat: x.cat, price: x.price, oldPrice: x.oldPrice || null, desc: x.desc, images: (x.images || []).map(f => '/uploads/' + f), stock: x.stock, brand: x.brand || '' };
+}
+function readProduct(b) {
+  const o = {
+    name: str(b.name, 100), brand: str(b.brand, 40), cat: CATS.includes(b.cat) ? b.cat : 'אחר', price: money(b.price),
+    oldPrice: b.oldPrice ? money(b.oldPrice) : null, desc: str(b.desc, 2000), stock: Math.max(0, Math.floor(Number(b.stock) || 0)), active: b.active !== false && b.active !== 'false'
+  };
+  if (!o.name || !o.price) throw Object.assign(new Error('צריך שם ומחיר'), { code: 400 });
+  if (o.oldPrice && o.oldPrice <= o.price) o.oldPrice = null;
+  return o;
+}
+function storeSettingsPublic() {
+  const t = db.settings.store;
+  return { open: !!t.open, shipPrice: t.shipPrice, freeShipFrom: t.freeShipFrom || 0, pickupNote: t.pickupNote, cats: CATS };
+}
+route('GET', '/api/public/store', null, async (req, res) => {
+  const s = getSession(req);
+  const preview = s && s.role === 'admin';
+  const t = storeSettingsPublic();
+  if (!t.open && !preview) return ok(res, { settings: t, products: [] });
+  ok(res, { settings: t, preview: !t.open && preview, products: db.products.filter(x => x.active).map(productPublic) });
+});
+route('POST', '/api/public/order', null, async (req, res) => {
+  const b = await json(req);
+  if (b.website) return ok(res);
+  const t = db.settings.store, s = getSession(req);
+  if (!t.open && !(s && s.role === 'admin')) return fail(res, 403, 'החנות עדיין לא פתוחה');
+  if (limited(req, 'order', 8)) return fail(res, 429, 'יותר מדי הזמנות, נסה שוב מאוחר יותר');
+  const name = str(b.name, 60), phone = phoneNorm(b.phone), email = str(b.email, 100);
+  const delivery = b.delivery === 'ship' ? 'ship' : 'pickup';
+  const address = str(b.address, 160), city = str(b.city, 60);
+  if (!name || phone.length < 9) return fail(res, 400, 'מלא שם וטלפון');
+  if (delivery === 'ship' && (!address || !city)) return fail(res, 400, 'למשלוח צריך כתובת ועיר');
+  if (!b.terms) return fail(res, 400, 'צריך לאשר את תקנון החנות');
+  const items = [];
+  for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 30)) {
+    const p = db.products.find(x => x.id === it.id && x.active);
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(it.qty) || 0)));
+    if (!p) return fail(res, 400, 'אחד המוצרים כבר לא זמין. רענן את הדף');
+    if (p.stock < qty) return fail(res, 400, `נשארו רק ${p.stock} יחידות של ${p.name}`);
+    items.push({ id: p.id, name: p.name, price: p.price, qty });
+  }
+  if (!items.length) return fail(res, 400, 'העגלה ריקה');
+  const sub = money(items.reduce((a, i) => a + i.price * i.qty, 0));
+  const ship = delivery === 'ship' ? (t.freeShipFrom && sub >= t.freeShipFrom ? 0 : money(t.shipPrice)) : 0;
+  for (const i of items) db.products.find(x => x.id === i.id).stock -= i.qty;
+  const no = 1001 + db.orders.length;
+  const o = { id: rid(), no, name, phone, email, delivery, address, city, notes: str(b.notes, 600), items, sub, ship, total: money(sub + ship), status: 'new', createdAt: now() };
+  db.orders.push(o); save();
+  notify('admin', null, { title: `הזמנה חדשה בחנות #${no}`, body: `${name} · ${o.total} ₪ · ${delivery === 'ship' ? 'משלוח' : 'איסוף'}`, url: '/app#orders' });
+  ok(res, { order: { no, total: o.total, sub, ship, delivery }, payLink: t.payLink || null });
+});
+route('PUT', '/api/admin/store', 'admin', async (req, res) => {
+  const b = await json(req), t = db.settings.store;
+  t.open = !!b.open; t.shipPrice = money(b.shipPrice); t.freeShipFrom = money(b.freeShipFrom);
+  t.pickupNote = str(b.pickupNote, 300);
+  const link = str(b.payLink, 500);
+  if (link && !/^https:\/\//.test(link)) return fail(res, 400, 'קישור הסליקה צריך להתחיל ב-https://');
+  t.payLink = link; save(); ok(res);
+});
+route('POST', '/api/admin/products', 'admin', async (req, res) => {
+  const b = await json(req);
+  const x = Object.assign({ id: rid(), images: [], createdAt: now() }, readProduct(b));
+  db.products.push(x); save(); ok(res, { id: x.id });
+});
+route('PUT', '/api/admin/products/:id', 'admin', async (req, res, p) => {
+  const b = await json(req); const x = db.products.find(v => v.id === p.id);
+  if (!x) return fail(res, 404, 'לא נמצא');
+  Object.assign(x, readProduct(b)); save(); ok(res);
+});
+route('DELETE', '/api/admin/products/:id', 'admin', async (req, res, p) => {
+  const x = db.products.find(v => v.id === p.id);
+  if (x) { (x.images || []).forEach(delUpload); db.products = db.products.filter(v => v !== x); save(); }
+  ok(res);
+});
+route('POST', '/api/admin/products/:id/image', 'admin', async (req, res, p) => {
+  const x = db.products.find(v => v.id === p.id); if (!x) return fail(res, 404, 'לא נמצא');
+  if ((x.images || []).length >= 6) return fail(res, 400, 'עד 6 תמונות למוצר');
+  const u = await takeUpload(req, false);
+  x.images = (x.images || []).concat(u.file); save(); ok(res);
+});
+route('DELETE', '/api/admin/products/:id/image/:i', 'admin', async (req, res, p) => {
+  const x = db.products.find(v => v.id === p.id); const i = Number(p.i);
+  if (x && x.images && x.images[i]) { delUpload(x.images[i]); x.images.splice(i, 1); save(); }
+  ok(res);
+});
+route('POST', '/api/admin/products/:id/cover/:i', 'admin', async (req, res, p) => {
+  const x = db.products.find(v => v.id === p.id); const i = Number(p.i);
+  if (x && x.images && x.images[i]) { x.images.unshift(x.images.splice(i, 1)[0]); save(); }
+  ok(res);
+});
+const ORDER_ST = ['new', 'paid', 'ready', 'shipped', 'done', 'cancelled'];
+route('POST', '/api/admin/orders/:id/status', 'admin', async (req, res, p) => {
+  const b = await json(req); const o = db.orders.find(v => v.id === p.id);
+  if (!o || !ORDER_ST.includes(b.status)) return fail(res, 400, 'שגוי');
+  const restock = d => o.items.forEach(i => { const x = db.products.find(v => v.id === i.id); if (x) x.stock = Math.max(0, x.stock + d * i.qty); });
+  if (b.status === 'cancelled' && o.status !== 'cancelled') restock(1);
+  if (o.status === 'cancelled' && b.status !== 'cancelled') restock(-1);
+  o.status = b.status; save(); ok(res);
+});
 
 // התראות פוש
 route('GET', '/api/push/key', null, async (req, res) => ok(res, { key: b64u(vapid().pub) }));
@@ -696,7 +828,7 @@ function serveFile(req, res, file, cache) {
     fs.createReadStream(file).pipe(res);
   });
 }
-const PAGES = [[/^\/$/, 'index.html'], [/^\/dj\/[a-z0-9]+$/, 'dj.html'], [/^\/review\/[a-z0-9]+$/, 'review.html'], [/^\/cert\/[a-z0-9]+$/, 'cert.html'], [/^\/join$/, 'join.html'], [/^\/login$/, 'login.html'], [/^\/app$/, 'app.html'], [/^\/privacy$/, 'privacy.html']];
+const PAGES = [[/^\/$/, 'index.html'], [/^\/dj\/[a-z0-9]+$/, 'dj.html'], [/^\/review\/[a-z0-9]+$/, 'review.html'], [/^\/cert\/[a-z0-9]+$/, 'cert.html'], [/^\/join$/, 'join.html'], [/^\/login$/, 'login.html'], [/^\/app$/, 'app.html'], [/^\/privacy$/, 'privacy.html'], [/^\/store$/, 'store.html'], [/^\/terms$/, 'terms.html']];
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
